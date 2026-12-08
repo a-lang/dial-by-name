@@ -90,6 +90,7 @@ html[lang="en"] .i18n-zh { display: none !important; }
   font-family: var(--font-head);
   font-weight: 700;
   letter-spacing: -.02em;
+  text-wrap: balance;
 }
 
 .heading-1 { font-size: 36px; line-height: 40px; }
@@ -153,8 +154,8 @@ section[id] { scroll-margin-top: var(--s-900); }
   align-items: center;
   gap: var(--s-75);
   font-family: var(--font-head);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 14px;
+  line-height: 20px;
   font-weight: 700;
   letter-spacing: .14em;
   text-transform: uppercase;
@@ -235,8 +236,8 @@ section[id] { scroll-margin-top: var(--s-900); }
   align-items: center;
   gap: var(--s-75);
   font-family: var(--font-head);
-  font-size: 16px;
-  line-height: 24px;
+  font-size: 18px;
+  line-height: 28px;
   font-weight: 700;
   text-decoration: none;
   white-space: nowrap;
@@ -258,8 +259,8 @@ section[id] { scroll-margin-top: var(--s-900); }
 }
 
 .nav-links a {
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 16px;
+  line-height: 24px;
   font-weight: 500;
   text-decoration: none;
   padding: 4px 8px;
@@ -305,7 +306,7 @@ section[id] { scroll-margin-top: var(--s-900); }
 .btn:hover { background: var(--red); }
 .btn:active { transform: translate(4px, 4px); box-shadow: none; }
 
-.btn-sm { font-size: 14px; line-height: 20px; }
+.btn-sm { font-size: 16px; line-height: 24px; }
 .btn-lg { font-size: 18px; line-height: 28px; }
 
 .btn-yellow { background: var(--yellow); }
@@ -627,8 +628,8 @@ body.menu-open .mobile-menu a.menu-link { opacity: 1; transform: none; }
   gap: var(--s-75) var(--s-300);
   padding-block: var(--s-100);
   font-family: var(--font-head);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 14px;
+  line-height: 20px;
   font-weight: 700;
   letter-spacing: .1em;
   text-transform: uppercase;
@@ -1020,8 +1021,8 @@ body.menu-open .mobile-menu a.menu-link { opacity: 1; transform: none; }
   background: var(--ink);
   color: #F5F2E8;
   font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 14px;
+  line-height: 20px;
   overflow-x: auto;
 }
 
@@ -1093,7 +1094,7 @@ body.menu-open .mobile-menu a.menu-link { opacity: 1; transform: none; }
   .final-card { padding: var(--s-600); }
 }
 
-.final-card .heading-1 { max-width: 680px; }
+.final-card .heading-1 { max-width: 780px; }
 .final-card .body-2 { max-width: 560px; }
 .final-card .btn { margin-top: var(--s-100); }
 .final-card .caption-4 { color: var(--muted); }
@@ -1142,6 +1143,81 @@ body.menu-open .mobile-menu a.menu-link { opacity: 1; transform: none; }
 }
 
 .reveal.on { opacity: 1; transform: none; }
+
+/* ---------- card typography ----------
+   One step up on the type scale, scoped to cards. */
+.card-index,
+.benefit-num,
+.metric-code,
+.privacy-label,
+.call-head,
+.call-tag,
+.transcript .label,
+.sticker,
+.call-note,
+.layer-tag,
+.inline-code,
+.mini {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.how-card p,
+.privacy-card li,
+.support-list li,
+.metric-label,
+.strip-list li {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.problem-card p,
+.privacy-card > p.body-2,
+.faq-answer,
+.final-card .body-2 {
+  font-size: 18px;
+  line-height: 28px;
+}
+
+.speech,
+.chip {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.mini b { font-size: 18px; line-height: 28px; }
+.result { font-size: 18px; line-height: 28px; }
+.result b { font-size: 36px; line-height: 40px; }
+
+.problem-card h3,
+.benefit-card h3,
+.how-card h3,
+.privacy-card h3,
+.support-card h3 {
+  font-size: 20px;
+  line-height: 28px;
+}
+
+.how-num { font-size: 30px; line-height: 36px; }
+.strip-title { font-size: 30px; line-height: 36px; }
+.faq-item summary { font-size: 20px; line-height: 28px; }
+.how-note { font-size: 16px; line-height: 24px; }
+.metric-note { font-size: 16px; line-height: 24px; }
+
+@media (min-width: 768px) {
+  .problem-card h3,
+  .benefit-card h3,
+  .how-card h3,
+  .privacy-card h3,
+  .support-card h3 {
+    font-size: 24px;
+    line-height: 32px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .metric-value { font-size: 60px; line-height: 1; }
+}
 
 /* ---------- reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {
