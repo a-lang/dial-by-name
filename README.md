@@ -1,5 +1,7 @@
 # dial-by-name
 
+**中文** | [English](README.en.md)
+
 **「您好，請說出您要找的部門或姓名。」**
 
 [FreePBX](https://osslab.tw/books/asterisk/chapter/freepbx)／[Asterisk](https://osslab.tw/books/asterisk) 的中文「說姓名／部門 → 轉分機」層：在本機用拼音比對收斂候選、必要時只追問一次，

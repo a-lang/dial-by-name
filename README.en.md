@@ -1,0 +1,111 @@
+# dial-by-name
+
+[中文](README.md) | **English**
+
+**"Hello, please say the department or name you're looking for."**
+*(the prompt audio itself is in Chinese, `sounds/zh/`)*
+
+A Chinese-language "say a name / department → extension" layer for [FreePBX](https://osslab.tw/books/asterisk/chapter/freepbx) / [Asterisk](https://osslab.tw/books/asterisk): it narrows candidates locally by pinyin matching, asks at most one clarifying question when needed, then hands the decision to dialplan to route to the right extension. **The phone book never leaves the machine**, and it never speaks names or numbers aloud.
+
+![Cover: four layers (telephony / AGI service / decision core / roster) × five stages (capture · transcribe · narrow · decide · dispatch)](assets/cover-en.png)
+
+> Linked documentation under `docs/` is currently written in Chinese.
+
+## Who it's for
+
+| Scenario | Support |
+|---|---|
+| Speaking a Chinese name / department → extension on FreePBX | ✅ That's exactly this |
+| Works right after cloning | ❌ Reference implementation; you must wire userman / dialplan / the 19 sound files yourself |
+| English names, multiple languages | ❌ Chinese only for now |
+| Fully off-device voice | ⚠️ Only speech-to-text (STT) goes to ElevenLabs; decisions are 100% local |
+| High concurrency | ❌ Concurrency gate 4, session TTL 20 s |
+
+## Call flow
+
+```
+1. dialplan plays welcome, Record() captures audio; AGI start registers the session and returns immediately
+2. dialplan plays processing, AGI result receives the WAV tail
+3. AGI sends the WAV to ElevenLabs Realtime STT → transcript (the only outbound hop)
+4. core normalizes, converts to pinyin and fuzzy sounds locally → narrows candidates (top-k, default 20; milliseconds)
+5. decide() returns route / route_dept / ask / hangup
+6. dialplan routes on DBN_*, plays the next prompt, or sends to the operator
+```
+
+- **AGI (Asterisk Gateway Interface) only does STT + decisions**: capturing audio, playback, transfers and turn counting all live in dialplan — cross-turn state exists in exactly one place, and when AGI breaks dialplan still has the `AGISTATUS` safety net.
+- **Zero external calls in the decision layer**: `decide()` takes no delegation parameter; a 500-person candidate list never reaches a model, and homophones are resolved by pronunciation and string matching in 3 ms.
+- **Refuses to guess**: homophone siblings in different departments trigger a department question first, same-department homophones fall back, and if the second round is still a toss-up the call goes to the operator.
+
+## Quick start
+
+Operate on the PBX as the `asterisk` user; full commands and failure troubleshooting are in [`docs/deploy.md`](docs/deploy.md).
+
+1. **Get the code** (~1 min) — `git clone <repo-url> /var/lib/asterisk/dial-by-name`
+   Expect: both `pyproject.toml` and `uv.lock` show up in `ls`.
+2. **Create `.venv`** (~2 min) — `uv sync`
+   Expect: `.venv/bin/python -V` → `Python 3.11.x`.
+3. **Create writable directories** (10 s) — `mkdir -p recordings out/calls && chmod -R 0770 recordings out`
+   Expect: `touch recordings/.probe out/calls/.probe` succeeds without error.
+4. **Write `.env`** (~1 min) — follow the template in [`deploy.md#env`](docs/deploy.md#env); never put keys on the command line.
+   Expect: `ls -l .env` shows mode `-rw-------`.
+5. **Install the 19 prompt sounds** (~5 min) — on the PBX `mkdir -p /var/lib/asterisk/sounds/dbn/zh`;
+   on the dev machine `uv run scripts/check_sounds.py <dir>`, then
+   `scp <dir>/*.wav asterisk@<pbx>:/var/lib/asterisk/sounds/dbn/zh/`.
+   Expect: `OK: 19 個音檔齊全且格式正確`; `ls …/dbn/zh/*.wav | wc -l` → `19`.
+6. **Start and watch the canary** (10 s) — `scripts/agi.sh start`; `tail -n 5 out/agi.log`
+   Expect: `started pid <pid>  listen 127.0.0.1:4573` and
+   `roster: source='…' people=N aliases=M departments=D`.
+
+In userman mode, `data/aliases.json`, pasting the dialplan and a smoke-test call are steps 5, 7 and 9 of [`deploy.md`](docs/deploy.md).
+
+## Requirements
+
+| Requirement | Notes |
+|---|---|
+| FreePBX / Asterisk 22+ | Paste the dialplan into `extensions_custom.conf`; the roster comes from FreePBX userman |
+| `uv` + Python 3.11 | The deployment tree's `.venv` is created by `uv sync` |
+| Outbound 443 (WSS to `api.elevenlabs.io`) | The only external dependency; if it can't connect, every call goes `fallback` → operator (not hangup) |
+| `ELEVENLABS_API_KEY` | Only in the deployment tree's `.env`: mode 600, never committed |
+| Read-only DB access | `/etc/freepbx.conf` readable, or the four `DBN_MYSQL_*` keys in `.env`; if neither works the server refuses to start |
+| Writable `recordings/` | `Record()` / `MixMonitor()` does not create directories; missing = recording fails |
+
+## Measured results
+
+| Metric | Value |
+|---|---|
+| Misroute rate (no clarification and wrong answer, `silent_wrong`) | 0.000 |
+| recall@3 on hard queries (homophone, surname only, given name only, department + surname) | 1.000 |
+| Homophone + department stated top-1 (`homophone_dept_top1`) | 1.000 |
+
+> **The 342 questions are synthetic data**: they simulate STT homophone errors from a lookup table, are not real recordings, and are **not an accuracy rate**.
+> They serve one purpose — to drop when a rule breaks. Metric definitions, ablations and performance are in [`docs/evaluation.md`](docs/evaluation.md).
+
+## Known limitations
+
+- **Real STT error rate is unmeasured**: WER / CER for 8 kHz narrowband + Taiwanese Mandarin + names depends on your own recordings.
+- **keyterms not enabled**: the ElevenLabs keyterms A/B has not been done (the model emits Simplified Chinese, so Traditional keyterms may be wasted).
+- **Concurrency gate 4 (default; not exposed in production)**: four sessions that never reach `result` fill the gate for the 20-second TTL, and all new traffic falls to the operator meanwhile.
+- **TTL 20 s = privacy window**: leftover wav files are deleted by the sweeper within 20 seconds; after `kill -9` there is no external cleaner.
+- **`disclose_names=True` incomplete**: the four fixed prompts needed to speak names and the `agi_server.py` flag are not implemented.
+
+Full list and failure observability in [`docs/evaluation.md#limits`](docs/evaluation.md#limits).
+
+## Documentation map
+
+- **Deploy**: prerequisites and the 10-step main line [`docs/deploy.md`](docs/deploy.md) →
+  dialplan snippet [`docs/dialplan.md#snippet`](docs/dialplan.md#snippet) → the 19 prompts [`docs/sounds.md`](docs/sounds.md).
+- **Operate**: start/stop and health [`docs/operations.md`](docs/operations.md) →
+  roster changes [`operations.md#roster`](docs/operations.md#roster) → 20-call scripts [`docs/calls.md`](docs/calls.md).
+- **Understand and change rules**: architecture and privacy [`docs/architecture.md`](docs/architecture.md) →
+  decision order and thresholds [`docs/decision-logic.md`](docs/decision-logic.md) →
+  AGI contract [`docs/agi-protocol.md`](docs/agi-protocol.md); dev environment and regression discipline in
+  [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- **Look up terms**: fields, enums, constants and abbreviations [`docs/glossary.md#abbreviations`](docs/glossary.md#abbreviations).
+
+## License & provenance
+
+AGPL-3.0-or-later (see [`LICENSE`](LICENSE)). This repo is a public extraction of an internal PoC;
+the roster and test data are synthetic. Third-party dependencies: `pypinyin` / `rapidfuzz` (MIT),
+`opencc-python-reimplemented` (Apache-2.0), `httpx` (BSD-3-Clause), `pymysql` (MIT).
+Security reports in [`SECURITY.md`](SECURITY.md), changelog in
+[`CHANGELOG.md`](CHANGELOG.md), next steps in [`ROADMAP.md`](ROADMAP.md).
