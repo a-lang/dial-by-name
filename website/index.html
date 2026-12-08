@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"
+      data-title-zh="dial-by-name · 說姓名，轉分機"
+      data-title-en="dial-by-name · Say a name, reach the extension"
+      data-desc-zh="FreePBX／Asterisk 的中文語音總機：說姓名或部門，在本機用拼音收斂候選，必要時只追問一次，再轉到正確分機。"
+      data-desc-en="A Mandarin voice directory for FreePBX and Asterisk: say a name or department, narrow candidates locally with pinyin, ask at most one clarifying question, then route to the right extension.">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>dial-by-name · 說姓名，轉分機</title>
+  <meta name="description" content="FreePBX／Asterisk 的中文語音總機：說姓名或部門，在本機用拼音收斂候選，必要時只追問一次，再轉到正確分機。">
+  <meta name="theme-color" content="#FFFDF5">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+
+  <link rel="canonical" href="https://dial-by-name.osslab.tw/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="dial-by-name">
+  <meta property="og:url" content="https://dial-by-name.osslab.tw/">
+  <meta property="og:title" content="dial-by-name · 說姓名，轉分機">
+  <meta property="og:description" content="FreePBX／Asterisk 的中文語音總機。決策層零模型呼叫，名冊不出機器。">
+  <meta property="og:image" content="https://dial-by-name.osslab.tw/share/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="dial-by-name：說名字，就轉分機。Say a name. Reach the extension.">
+  <meta property="og:locale" content="zh_TW">
+  <meta property="og:locale:alternate" content="en_US">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="dial-by-name · 說姓名，轉分機">
+  <meta name="twitter:description" content="FreePBX／Asterisk 的中文語音總機。決策層零模型呼叫，名冊不出機器。">
+  <meta name="twitter:image" content="https://dial-by-name.osslab.tw/share/og.png">
+  <meta name="twitter:image:alt" content="dial-by-name：說名字，就轉分機。">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">
+    <span class="i18n-zh">跳到主要內容</span>
+    <span class="i18n-en">Skip to content</span>
+  </a>
+
+  <header class="nav-wrap">
+    <nav class="nav" aria-label="Main">
+      <a class="brand" href="#top">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">dial-by-name</span>
+      </a>
+
+      <div class="nav-links">
+        <a href="#how"><span class="i18n-zh">如何運作</span><span class="i18n-en">How it works</span></a>
+        <a href="#privacy"><span class="i18n-zh">隱私</span><span class="i18n-en">Privacy</span></a>
+        <a href="#metrics"><span class="i18n-zh">量測</span><span class="i18n-en">Numbers</span></a>
+        <a href="#faq">FAQ</a>
+      </div>
+
+      <div class="nav-actions">
+        <button class="btn btn-white btn-sm lang-toggle" type="button" data-lang-toggle aria-label="切換語言">
+          <span class="i18n-zh">EN</span>
+          <span class="i18n-en">中文</span>
+        </button>
+        <a class="btn btn-yellow btn-sm nav-cta" href="https://github.com/a-lang/dial-by-name" target="_blank" rel="noopener">
+          GitHub <span aria-hidden="true">↗</span>
+        </a>
+        <button class="menu-btn" type="button" data-menu-toggle aria-expanded="false" aria-controls="mobile-menu" aria-label="開啟選單">
+          <span class="menu-icon" aria-hidden="true"><span></span><span></span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-menu" id="mobile-menu" data-mobile-menu inert>
+    <a class="menu-link" href="#how" data-menu-link style="--i:0">
+      <span class="i18n-zh">如何運作</span><span class="i18n-en">How it works</span>
+      <span aria-hidden="true">→</span>
+    </a>
+    <a class="menu-link" href="#privacy" data-menu-link style="--i:1">
+      <span class="i18n-zh">隱私</span><span class="i18n-en">Privacy</span>
+      <span aria-hidden="true">→</span>
+    </a>
+    <a class="menu-link" href="#metrics" data-menu-link style="--i:2">
+      <span class="i18n-zh">量測</span><span class="i18n-en">Numbers</span>
+      <span aria-hidden="true">→</span>
+    </a>
+    <a class="menu-link" href="#faq" data-menu-link style="--i:3">
+      <span class="i18n-zh">常見問題</span><span class="i18n-en">FAQ</span>
+      <span aria-hidden="true">→</span>
+    </a>
+    <a class="btn btn-yellow menu-cta" href="https://github.com/a-lang/dial-by-name" target="_blank" rel="noopener">
+      GitHub <span aria-hidden="true">↗</span>
+    </a>
+    <p class="menu-foot">AGPL-3.0-or-later · dial-by-name</p>
+  </div>
+
+  <main id="main">
+    <!-- ================= hero ================= -->
+    <section class="hero" id="top">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">FreePBX · Asterisk · <span class="i18n-zh">中文語音總機</span><span class="i18n-en">Mandarin voice directory</span></p>
+          <h1 class="heading-1">
+            <span class="i18n-zh">說名字，<span class="hl">就轉分機。</span></span>
+            <span class="i18n-en">Say a name. <span class="hl">Reach the extension.</span></span>
+          </h1>
+          <p class="lead body-2">
+            <span class="i18n-zh">FreePBX／Asterisk 的中文語音總機。同音字、只講姓、漏字，先在本機收斂，必要時只追問一次。</span>
+            <span class="i18n-en">A Mandarin voice directory for FreePBX and Asterisk. Homophones, surname only, dropped characters: narrowed down locally, with at most one clarifying question.</span>
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-yellow btn-lg" href="https://github.com/a-lang/dial-by-name" target="_blank" rel="noopener">
+              <span class="i18n-zh">在 GitHub 看原始碼</span><span class="i18n-en">View the source on GitHub</span>
+              <span aria-hidden="true">→</span>
+            </a>
+            <a class="btn btn-white btn-lg" href="#how">
+              <span class="i18n-zh">看它怎麼決策</span><span class="i18n-en">See how it decides</span>
+              <span aria-hidden="true">↓</span>
+            </a>
+          </div>
+          <p class="proof caption-1">
+            <span class="proof-dot" aria-hidden="true"></span>
+            <span class="i18n-zh">決策層零模型呼叫 · 342 題回歸全綠（合成測資）</span>
+            <span class="i18n-en">Zero model calls in the decision layer · 342 synthetic regression cases green</span>
+          </p>
+        </div>
+
+        <div class="hero-visual">
+          <div class="call-card" aria-hidden="true">
+            <div class="sticker">0 <span class="i18n-zh">外部模型</span><span class="i18n-en">external models</span></div>
+            <div class="call-head">
+              <span class="call-status"><span class="live-dot"></span><span class="i18n-zh">通話中</span><span class="i18n-en">In call</span></span>
+              <span class="call-tag"><span class="i18n-zh">流程示意</span><span class="i18n-en">Illustrative flow</span></span>
+            </div>
+            <p class="speech">「<span class="i18n-zh">您好，請說出您要找的部門或姓名。</span><span class="i18n-en">Hello, say the department or name you are looking for.</span>」</p>
+            <div class="transcript">
+              <span class="label"><span class="i18n-zh">逐字稿</span><span class="i18n-en">Transcript</span></span>
+              <span class="chip chip-yellow">王小明</span>
+              <span class="chip chip-red"><span class="i18n-zh">業務部</span><span class="i18n-en">Sales</span></span>
+            </div>
+            <div class="flow-row">
+              <div class="mini"><b>3</b><span class="i18n-zh">候選</span><span class="i18n-en">candidates</span></div>
+              <span class="flow-arrow">→</span>
+              <div class="mini"><b>1</b><span class="i18n-zh">部門收斂</span><span class="i18n-en">department</span></div>
+              <span class="flow-arrow">→</span>
+              <div class="mini mini-ink"><b>route</b><span class="i18n-zh">決策</span><span class="i18n-en">decision</span></div>
+            </div>
+            <div class="result">
+              <span class="i18n-zh">轉接分機</span><span class="i18n-en">Extension</span>
+              <b>2102</b>
+            </div>
+            <p class="call-note caption-4">
+              <span class="i18n-zh">示範名冊：王小明 · 業務部</span>
+              <span class="i18n-en">Demo roster: Wang Xiaoming · Sales</span>
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= ticker ================= -->
+    <div class="ticker" aria-hidden="true">
+      <div class="container ticker-track">
+        <span class="ticker-item"><span class="i18n-zh">決策 0 外部呼叫</span><span class="i18n-en">0 external calls</span></span>
+        <span class="ticker-item"><span class="i18n-zh">名冊不出機器</span><span class="i18n-en">Roster stays local</span></span>
+        <span class="ticker-item"><span class="i18n-zh">20 秒 TTL</span><span class="i18n-en">20s TTL</span></span>
+        <span class="ticker-item"><span class="i18n-zh">342 題回歸</span><span class="i18n-en">342 regression cases</span></span>
+        <span class="ticker-item">AGPL-3.0</span>
+      </div>
+    </div>
+
+    <!-- ================= tagline reveal ================= -->
+    <section class="tagline" aria-labelledby="tagline-title">
+      <div class="container">
+        <h2 class="sr-only" id="tagline-title">
+          <span class="i18n-zh">隱私</span><span class="i18n-en">Privacy</span>
+        </h2>
+        <div class="tagline-lines">
+          <p class="tagline-line i18n-zh" data-tagline data-lang="zh">電話簿不出機器。</p>
+          <p class="tagline-line i18n-en" data-tagline data-lang="en">Your directory never leaves the box.</p>
+          <p class="tagline-line i18n-zh" data-tagline data-lang="zh">姓名與號碼也不播報。</p>
+          <p class="tagline-line i18n-en" data-tagline data-lang="en">Names and numbers are never read aloud.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= problem ================= -->
+    <section class="section" id="why">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow"><span class="i18n-zh">為什麼難</span><span class="i18n-en">Why it is hard</span></p>
+          <h2 class="heading-2">
+            <span class="i18n-zh">中文姓名，STT 最容易錯的三件事</span>
+            <span class="i18n-en">Three ways Mandarin names break STT</span>
+          </h2>
+          <p class="lead body-3">
+            <span class="i18n-zh">同一個名字，換一個字就是另一個人。</span>
+            <span class="i18n-en">One name, one wrong character, and it is a different person.</span>
+          </p>
+        </div>
+
+        <div class="problem-grid">
+          <article class="card card-yellow problem-card reveal">
+            <span class="card-index">01</span>
+            <h3 class="heading-5"><span class="i18n-zh">同音字</span><span class="i18n-en">Homophones</span></h3>
+            <p class="body-3">
+              <span class="i18n-zh">「李佳蓉」聽成「李佳容」。</span>
+              <span class="i18n-en">“李佳蓉” heard as “李佳容”.</span>
+            </p>
+          </article>
+
+          <article class="card card-red problem-card reveal">
+            <span class="card-index">02</span>
+            <h3 class="heading-5"><span class="i18n-zh">只講姓</span><span class="i18n-en">Surname only</span></h3>
+            <p class="body-3">
+              <span class="i18n-zh">「我找陳先生。」</span>
+              <span class="i18n-en">“I am looking for Mr. Chen.”</span>
+            </p>
+          </article>
+
+          <article class="card problem-card reveal">
+            <span class="card-index">03</span>
+            <h3 class="heading-5"><span class="i18n-zh">漏字與稱謂</span><span class="i18n-en">Dropped characters</span></h3>
+            <p class="body-3">
+              <span class="i18n-zh">「呃……那個王經理。」</span>
+              <span class="i18n-en">“Uh… that Manager Wang.”</span>
+            </p>
+          </article>
+        </div>
+
+        <div class="solution-strip reveal">
+          <p class="strip-title"><span class="i18n-zh">所以我們不猜。</span><span class="i18n-en">So we do not guess.</span></p>
+          <ul class="strip-list">
+            <li><span class="i18n-zh">拼音變體比對</span><span class="i18n-en">Pinyin variant matching</span></li>
+            <li><span class="i18n-zh">部門收斂</span><span class="i18n-en">Department narrowing</span></li>
+            <li><span class="i18n-zh">安全拒猜</span><span class="i18n-en">Safe refusal</span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= benefits ================= -->
+    <section class="section" aria-labelledby="benefits-title">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow"><span class="i18n-zh">設計取捨</span><span class="i18n-en">Design choices</span></p>
+          <h2 class="heading-2" id="benefits-title">
+            <span class="i18n-zh">快，而且敢說「我不確定」。</span>
+            <span class="i18n-en">Fast, and honest about uncertainty.</span>
+          </h2>
+        </div>
+
+        <div class="benefits">
+          <article class="card benefit-card reveal">
+            <span class="benefit-num">01</span>
+            <h3 class="title-1"><span class="i18n-zh">決策零外部模型</span><span class="i18n-en">No external model</span></h3>
+            <p class="body-3">
+              <span class="i18n-zh">拼音與規則順序都在本機，候選清單不進模型。</span>
+              <span class="i18n-en">Pinyin and rule order run locally. The candidate list never reaches a model.</span>
+            </p>
+          </article>
+
+          <article class="card benefit-card reveal">
+            <span class="benefit-num">02</span>
+            <h3 class="title-1"><span class="i18n-zh">安全拒猜</span><span class="i18n-en">Safe refusal</span></h3>
+            <p class="body-3">
+              <span class="i18n-zh">同音跨部門先問部門；同部門 fallback；第二輪仍拉鋸交總機。</span>
+              <span class="i18n-en">Homophones across departments get a department question first. Same department falls back. A second tie goes to the operator.</span>
+            </p>
+          </article>
+
+          <article class="card benefit-card reveal">
+            <span class="benefit-num">03</span>
+            <h3 class="title-1"><span class="i18n-zh">隱私預設</span><span class="i18n-en">Privacy by default</span></h3>
+            <p class="body-3">
+              <span class="i18n-zh">唯一外送是 STT；名冊不出機器；wav 20 秒 TTL。</span>
+              <span class="i18n-en">The only outbound call is STT. The roster stays local. WAV files expire after 20 seconds.</span>
+            </p>
+          </article>
+
+          <article class="card benefit-card reveal">
+            <span class="benefit-num">04</span>
+            <h3 class="title-1"><span class="i18n-zh">毫秒級收斂</span><span class="i18n-en">Millisecond narrowing</span></h3>
+            <p class="body-3">
+              <span class="i18n-zh">字串與發音比對約 3 ms。</span>
+              <span class="i18n-en">String and pronunciation matching takes about 3 ms.</span>
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= how it works ================= -->
+    <section class="section" id="how">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow"><span class="i18n-zh">一通電話</span><span class="i18n-en">One call</span></p>
+          <h2 class="heading-2">
+            <span class="i18n-zh">五個階段，兩個地方。</span>
+            <span class="i18n-en">Five stages, two places.</span>
+          </h2>
+          <p class="lead body-3">
+            <span class="i18n-zh">收音、播音、轉接、回合在 dialplan；只有 STT 與決策在 AGI。</span>
+            <span class="i18n-en">Capture, playback, transfer and turns live in the dialplan. Only STT and decisions run in AGI.</span>
+          </p>
+        </div>
+
+        <div class="how-grid">
+          <article class="card how-card reveal">
+            <div class="how-top">
+              <span class="how-num">01</span>
+              <span class="layer-tag"><span class="i18n-zh">電話層</span><span class="i18n-en">dialplan</span></span>
+            </div>
+            <h3 class="title-2"><span class="i18n-zh">收音</span><span class="i18n-en">Capture</span></h3>
+            <p class="body-5"><span class="i18n-zh">播 welcome、<code>Record()</code> 收音。</span><span class="i18n-en">Play the welcome prompt, record with <code>Record()</code>.</span></p>
+            <code class="inline-code">start</code>
+          </article>
+
+          <article class="card how-card reveal">
+            <div class="how-top">
+              <span class="how-num">02</span>
+              <span class="layer-tag agi">AGI</span>
+            </div>
+            <h3 class="title-2"><span class="i18n-zh">轉錄</span><span class="i18n-en">Transcribe</span></h3>
+            <p class="body-5"><span class="i18n-zh">WAV tail 送 ElevenLabs Realtime STT。</span><span class="i18n-en">Send the WAV tail to ElevenLabs Realtime STT.</span></p>
+            <code class="inline-code">result</code>
+          </article>
+
+          <article class="card how-card reveal">
+            <div class="how-top">
+              <span class="how-num">03</span>
+              <span class="layer-tag local"><span class="i18n-zh">本機</span><span class="i18n-en">local</span></span>
+            </div>
+            <h3 class="title-2"><span class="i18n-zh">收斂</span><span class="i18n-en">Narrow</span></h3>
+            <p class="body-5"><span class="i18n-zh">正規化、拼音、模糊音，取 top-k。</span><span class="i18n-en">Normalize, pinyin, fuzzy sounds, keep top-k.</span></p>
+            <code class="inline-code">core.search()</code>
+          </article>
+
+          <article class="card how-card reveal">
+            <div class="how-top">
+              <span class="how-num">04</span>
+              <span class="layer-tag local"><span class="i18n-zh">本機</span><span class="i18n-en">local</span></span>
+            </div>
+            <h3 class="title-2"><span class="i18n-zh">決策</span><span class="i18n-en">Decide</span></h3>
+            <p class="body-5"><span class="i18n-zh">固定順序給出 route、ask 或 hangup。</span><span class="i18n-en">A fixed order returns route, ask or hangup.</span></p>
+            <code class="inline-code">decide()</code>
+          </article>
+
+          <article class="card how-card reveal">
+            <div class="how-top">
+              <span class="how-num">05</span>
+              <span class="layer-tag"><span class="i18n-zh">電話層</span><span class="i18n-en">dialplan</span></span>
+            </div>
+            <h3 class="title-2"><span class="i18n-zh">執行</span><span class="i18n-en">Act</span></h3>
+            <p class="body-5"><span class="i18n-zh">依 <code>DBN_*</code> 轉接、播下一句或送總機。</span><span class="i18n-en">Route on <code>DBN_*</code>, play the next prompt, or send to the operator.</span></p>
+            <code class="inline-code">Goto()</code>
+          </article>
+        </div>
+
+        <p class="how-note body-5">
+          <span aria-hidden="true">◆</span>
+          <span class="i18n-zh">AGI 只做 STT＋決策；跨輪狀態只有 dialplan 一處。</span>
+          <span class="i18n-en">AGI only does STT and decisions. Cross-turn state lives in one place: the dialplan.</span>
+        </p>
+      </div>
+    </section>
+
+    <!-- ================= privacy ================= -->
+    <section class="section" id="privacy">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow"><span class="i18n-zh">外送邊界</span><span class="i18n-en">Outbound boundary</span></p>
+          <h2 class="heading-2">
+            <span class="i18n-zh">會出去的，只有聲音。</span>
+            <span class="i18n-en">Only audio leaves.</span>
+          </h2>
+        </div>
+
+        <div class="privacy-grid">
+          <article class="card card-red privacy-card reveal">
+            <p class="privacy-label">Outbound</p>
+            <h3 class="heading-5"><span class="i18n-zh">唯一外送</span><span class="i18n-en">The only outbound call</span></h3>
+            <p class="body-2"><span class="i18n-zh">語音 → 語音轉文字（ElevenLabs）。</span><span class="i18n-en">Audio to speech-to-text (ElevenLabs).</span></p>
+            <ul>
+              <li><span class="i18n-zh">連不出去＝每通 fallback 到總機，不是掛線。</span><span class="i18n-en">If it cannot connect, every call falls back to the operator instead of hanging up.</span></li>
+            </ul>
+          </article>
+
+          <article class="card card-yellow privacy-card reveal">
+            <p class="privacy-label">Local</p>
+            <h3 class="heading-5"><span class="i18n-zh">全部留在本機</span><span class="i18n-en">Everything else stays local</span></h3>
+            <p class="body-2"><span class="i18n-zh">名冊、拼音比對、部門、決策。</span><span class="i18n-en">Roster, pinyin matching, departments, decisions.</span></p>
+            <ul>
+              <li><span class="i18n-zh">不播報姓名或號碼。</span><span class="i18n-en">Names and numbers are never read aloud.</span></li>
+              <li><span class="i18n-zh">候選清單不進外部模型。</span><span class="i18n-en">The candidate list never reaches an external model.</span></li>
+            </ul>
+          </article>
+        </div>
+
+        <p class="privacy-note caption-1">
+          <span class="i18n-zh">殘留 wav 由 sweeper 在 20 秒 TTL 內刪除；本頁不使用追蹤 cookie。</span>
+          <span class="i18n-en">Leftover WAV files are removed by the sweeper within a 20 second TTL. This page sets no tracking cookies.</span>
+        </p>
+      </div>
+    </section>
+
+    <!-- ================= metrics ================= -->
+    <section class="metrics-band" id="metrics">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow"><span class="i18n-zh">量測</span><span class="i18n-en">Numbers</span></p>
+          <h2 class="heading-2">
+            <span class="i18n-zh">回歸綠燈，不是廣告詞。</span>
+            <span class="i18n-en">Regression green, not a slogan.</span>
+          </h2>
+          <p class="lead body-3">
+            <span class="i18n-zh">以下數字來自 repo 內的 342 題合成測資。</span>
+            <span class="i18n-en">These numbers come from the 342 synthetic cases in the repo.</span>
+          </p>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="metric-card reveal">
+            <span class="metric-value">0.000</span>
+            <span class="metric-label"><span class="i18n-zh">誤轉率：沒澄清且答錯</span><span class="i18n-en">Silent wrong: no clarification, wrong answer</span></span>
+            <code class="metric-code">silent_wrong</code>
+          </div>
+          <div class="metric-card reveal">
+            <span class="metric-value">1.000</span>
+            <span class="metric-label"><span class="i18n-zh">疑難查詢 recall@3</span><span class="i18n-en">Recall@3 on hard queries</span></span>
+            <code class="metric-code">recall3_hard</code>
+          </div>
+          <div class="metric-card reveal">
+            <span class="metric-value">1.000</span>
+            <span class="metric-label"><span class="i18n-zh">同音＋報部門 top-1</span><span class="i18n-en">Homophone plus department, top-1</span></span>
+            <code class="metric-code">homophone_dept_top1</code>
+          </div>
+        </div>
+
+        <p class="metric-note">
+          <strong><span class="i18n-zh">342 題是合成測資，不是準確率。</span><span class="i18n-en">The 342 cases are synthetic. They are not an accuracy rate.</span></strong>
+          <span class="i18n-zh">它唯一的用途是：規則改壞時，數字會掉下來。真實 STT 的錯誤率要靠你自己的錄音。</span>
+          <span class="i18n-en">Their only job is to drop when the rules break. Real STT error rates have to come from your own recordings.</span>
+        </p>
+      </div>
+    </section>
+
+    <!-- ================= support matrix ================= -->
+    <section class="section" id="fit">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow"><span class="i18n-zh">誠實定位</span><span class="i18n-en">Honest scope</span></p>
+          <h2 class="heading-2">
+            <span class="i18n-zh">它能做什麼，不能做什麼。</span>
+            <span class="i18n-en">What it does, and what it does not.</span>
+          </h2>
+        </div>
+
+        <div class="support-grid">
+          <article class="card support-card reveal">
+            <div class="support-head">
+              <span class="badge badge-yes" aria-hidden="true">✓</span>
+              <h3 class="heading-5"><span class="i18n-zh">可以</span><span class="i18n-en">What it is</span></h3>
+            </div>
+            <ul class="support-list">
+              <li><span class="i18n-zh">FreePBX 上「講中文名字或部門 → 分機」</span><span class="i18n-en">“Say a Mandarin name or department, reach an extension” on FreePBX</span></li>
+              <li><span class="i18n-zh">名冊走 FreePBX userman，可加小名與部門</span><span class="i18n-en">Roster from FreePBX userman, with optional nicknames and departments</span></li>
+              <li><span class="i18n-zh">決策 100% 本機，名冊不出機器</span><span class="i18n-en">100% local decisions; the roster never leaves the box</span></li>
+              <li><span class="i18n-zh">AGPL-3.0-or-later，可自行部署</span><span class="i18n-en">AGPL-3.0-or-later, deployable on your own hardware</span></li>
+            </ul>
+          </article>
+
+          <article class="card support-card support-no reveal">
+            <div class="support-head">
+              <span class="badge badge-no" aria-hidden="true">✕</span>
+              <h3 class="heading-5"><span class="i18n-zh">還不行</span><span class="i18n-en">What it is not</span></h3>
+            </div>
+            <ul class="support-list">
+              <li><span class="i18n-zh">clone 完就能用（要接 userman、dialplan、19 支音檔）</span><span class="i18n-en">Clone and go (you still wire userman, the dialplan and 19 prompts)</span></li>
+              <li><span class="i18n-zh">英文姓名、多語系</span><span class="i18n-en">English names or multiple languages</span></li>
+              <li><span class="i18n-zh">語音完全不外送（STT 例外）</span><span class="i18n-en">Fully offline audio (STT is the exception)</span></li>
+              <li><span class="i18n-zh">高併發（並發閘 4、session TTL 20 秒）</span><span class="i18n-en">High concurrency (gate of 4, 20 second session TTL)</span></li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= quick start ================= -->
+    <section class="section" id="start">
+      <div class="container quickstart">
+        <div class="quickstart-copy">
+          <p class="eyebrow"><span class="i18n-zh">快速開始</span><span class="i18n-en">Quick start</span></p>
+          <h2 class="heading-2">
+            <span class="i18n-zh">六個指令，先看到金絲雀。</span>
+            <span class="i18n-en">Six commands to a running canary.</span>
+          </h2>
+          <p class="body-3">
+            <span class="i18n-zh">在 PBX 上以 asterisk 帳號操作。完整的先期條件與失敗排查在部署指南。</span>
+            <span class="i18n-en">Run as the asterisk user on the PBX. Full prerequisites and troubleshooting live in the deploy guide.</span>
+          </p>
+          <a class="text-link" href="https://github.com/a-lang/dial-by-name/blob/main/docs/deploy.md">
+            <span class="i18n-zh">完整部署指南</span><span class="i18n-en">Read the deploy guide</span> →
+          </a>
+        </div>
+
+        <div class="code-card reveal">
+          <div class="code-head">
+            <span class="code-dot" aria-hidden="true"></span>
+            <span>dial-by-name · deploy</span>
+          </div>
+          <pre class="code i18n-zh"><code># 1 · 取得程式碼
+git clone https://github.com/a-lang/dial-by-name
+# 2 · 建立虛擬環境（Python 3.11）
+uv sync
+# 3 · 可寫目錄
+mkdir -p recordings out/calls
+chmod -R 0770 recordings out
+# 4 · 金鑰寫進 .env（權限 600）
+# ELEVENLABS_API_KEY=...
+# 5 · 檢查 19 支提示音
+uv run scripts/check_sounds.py &lt;sounds-dir&gt;
+# 6 · 啟動，看金絲雀
+scripts/agi.sh start</code></pre>
+          <pre class="code i18n-en"><code># 1 · Get the code
+git clone https://github.com/a-lang/dial-by-name
+# 2 · Create the virtualenv (Python 3.11)
+uv sync
+# 3 · Writable directories
+mkdir -p recordings out/calls
+chmod -R 0770 recordings out
+# 4 · Put the key in .env (mode 600)
+# ELEVENLABS_API_KEY=...
+# 5 · Check the 19 prompts
+uv run scripts/check_sounds.py &lt;sounds-dir&gt;
+# 6 · Start, then watch the canary
+scripts/agi.sh start</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= faq ================= -->
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">FAQ</p>
+          <h2 class="heading-2">
+            <span class="i18n-zh">常見問題</span>
+            <span class="i18n-en">Questions</span>
+          </h2>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item reveal">
+            <summary><span class="i18n-zh">一定要 FreePBX 嗎？</span><span class="i18n-en">Do I need FreePBX?</span></summary>
+            <div class="faq-answer body-3">
+              <span class="i18n-zh">需要 FreePBX／Asterisk 22+。dialplan 貼進 <code>extensions_custom.conf</code>，名冊走 FreePBX userman；步驟在部署指南。</span>
+              <span class="i18n-en">You need FreePBX or Asterisk 22+. Paste the dialplan into <code>extensions_custom.conf</code> and let the roster come from FreePBX userman. The steps are in the deploy guide.</span>
+            </div>
+          </details>
+
+          <details class="faq-item reveal">
+            <summary><span class="i18n-zh">支援英文姓名嗎？</span><span class="i18n-en">Does it support English names?</span></summary>
+            <div class="faq-answer body-3">
+              <span class="i18n-zh">目前只做中文。英文姓名與多語系還在 roadmap 上。</span>
+              <span class="i18n-en">Not yet. Only Mandarin is supported today; English names and other languages are on the roadmap.</span>
+            </div>
+          </details>
+
+          <details class="faq-item reveal">
+            <summary><span class="i18n-zh">語音會送去哪裡？</span><span class="i18n-en">Where does the audio go?</span></summary>
+            <div class="faq-answer body-3">
+              <span class="i18n-zh">只有語音轉文字（STT）會送到 ElevenLabs。名冊、拼音比對、部門收斂與決策全部在本機完成。</span>
+              <span class="i18n-en">Only speech-to-text (STT) goes to ElevenLabs. The roster, pinyin matching, department narrowing and every decision stay on your machine.</span>
+            </div>
+          </details>
+
+          <details class="faq-item reveal">
+            <summary><span class="i18n-zh">準確率是多少？</span><span class="i18n-en">What is the accuracy?</span></summary>
+            <div class="faq-answer body-3">
+              <span class="i18n-zh">沒有單一「準確率」可報。342 題是合成測資，用來做回歸：規則改壞時數字會掉下來。真實 STT 的 WER／CER 要用你自己的錄音量。</span>
+              <span class="i18n-en">There is no single accuracy number to quote. The 342 cases are synthetic regression tests: they drop when the rules break. Real STT WER/CER has to be measured on your own recordings.</span>
+            </div>
+          </details>
+
+          <details class="faq-item reveal">
+            <summary><span class="i18n-zh">需要 GPU 或大型語言模型嗎？</span><span class="i18n-en">Do I need a GPU or an LLM?</span></summary>
+            <div class="faq-answer body-3">
+              <span class="i18n-zh">不需要。決策層沒有模型呼叫，只有拼音與固定的規則順序。</span>
+              <span class="i18n-en">No. The decision layer makes no model calls; it runs pinyin matching and a fixed rule order.</span>
+            </div>
+          </details>
+
+          <details class="faq-item reveal">
+            <summary><span class="i18n-zh">可以接我現有的分機名冊嗎？</span><span class="i18n-en">Can it use my existing extension directory?</span></summary>
+            <div class="faq-answer body-3">
+              <span class="i18n-zh">可以。名冊走 FreePBX userman，另外可加 <code>aliases.json</code>（小名）與 <code>departments.json</code>（部門）。</span>
+              <span class="i18n-en">Yes. The roster comes from FreePBX userman, with optional <code>aliases.json</code> (nicknames) and <code>departments.json</code> (departments).</span>
+            </div>
+          </details>
+
+          <details class="faq-item reveal">
+            <summary><span class="i18n-zh">高併發撐得住嗎？</span><span class="i18n-en">Does it handle high concurrency?</span></summary>
+            <div class="faq-answer body-3">
+              <span class="i18n-zh">目前並發閘是 4、session TTL 20 秒，生產環境不建議直接暴露。超過閘門的新話務會落到總機。</span>
+              <span class="i18n-en">Not for high concurrency. The concurrency gate is 4 with a 20 second session TTL, and it is not meant to be exposed in production. Calls beyond the gate go to the operator.</span>
+            </div>
+          </details>
+
+          <details class="faq-item reveal">
+            <summary><span class="i18n-zh">19 支提示音哪裡來？</span><span class="i18n-en">Where do the 19 prompts come from?</span></summary>
+            <div class="faq-answer body-3">
+              <span class="i18n-zh">要自己錄或產生。放進 <code>/var/lib/asterisk/sounds/dbn/zh/</code>，用 <code>scripts/check_sounds.py</code> 檢查檔名與 8k／mono／16-bit 格式。</span>
+              <span class="i18n-en">You record or generate them. Put them in <code>/var/lib/asterisk/sounds/dbn/zh/</code> and check names plus the 8k/mono/16-bit format with <code>scripts/check_sounds.py</code>.</span>
+            </div>
+          </details>
+
+          <details class="faq-item reveal">
+            <summary><span class="i18n-zh">授權是什麼？</span><span class="i18n-en">What is the license?</span></summary>
+            <div class="faq-answer body-3">
+              <span class="i18n-zh">AGPL-3.0-or-later。這是參考實作，示範名冊與測資都是合成資料。</span>
+              <span class="i18n-en">AGPL-3.0-or-later. This is a reference implementation; the demo roster and test data are synthetic.</span>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= final cta ================= -->
+    <section class="final-cta">
+      <div class="container">
+        <div class="final-card reveal">
+          <p class="eyebrow on-yellow"><span class="i18n-zh">開始</span><span class="i18n-en">Get started</span></p>
+          <h2 class="heading-1">
+            <span class="i18n-zh">把中文姓名，接到對的分機。</span>
+            <span class="i18n-en">Connect a Mandarin name to the right extension.</span>
+          </h2>
+          <p class="body-2">
+            <span class="i18n-zh">參考實作、AGPL 授權，名冊與測資都是合成資料。</span>
+            <span class="i18n-en">A reference implementation under AGPL. Roster and test data are synthetic.</span>
+          </p>
+          <a class="btn btn-red btn-lg" href="https://github.com/a-lang/dial-by-name" target="_blank" rel="noopener">
+            <span class="i18n-zh">在 GitHub 開始</span><span class="i18n-en">Start on GitHub</span>
+            <span aria-hidden="true">→</span>
+          </a>
+          <p class="caption-4">AGPL-3.0-or-later · dial-by-name</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-grid">
+      <div>
+        <p class="footer-brand">dial-by-name</p>
+        <p class="caption-1">
+          <span class="i18n-zh">FreePBX／Asterisk 的中文「說姓名 → 轉分機」層。</span>
+          <span class="i18n-en">A Mandarin “say a name, reach an extension” layer for FreePBX and Asterisk.</span>
+        </p>
+      </div>
+
+      <nav aria-label="Footer">
+        <a href="https://github.com/a-lang/dial-by-name/blob/main/docs/deploy.md"><span class="i18n-zh">部署文件</span><span class="i18n-en">Deploy docs</span></a>
+        <a href="https://github.com/a-lang/dial-by-name/blob/main/SECURITY.md"><span class="i18n-zh">安全性回報</span><span class="i18n-en">Security</span></a>
+        <a href="https://github.com/a-lang/dial-by-name/blob/main/CHANGELOG.md"><span class="i18n-zh">變更紀錄</span><span class="i18n-en">Changelog</span></a>
+        <a href="https://github.com/a-lang/dial-by-name" target="_blank" rel="noopener">GitHub ↗</a>
+      </nav>
+
+      <p class="caption-4">
+        <span class="i18n-zh">AGPL-3.0-or-later · 本頁不使用追蹤 cookie</span>
+        <span class="i18n-en">AGPL-3.0-or-later · No tracking cookies on this page</span>
+      </p>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
