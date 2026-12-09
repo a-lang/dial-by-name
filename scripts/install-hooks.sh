@@ -43,7 +43,7 @@ if [ "${#tests[@]}" -eq 0 ]; then
 fi
 
 echo "pre-commit: 偵測到評分／決策／名冊變更，跑 ${tests[*]}"
-if ! uv run pytest -q "${tests[@]}"; then
+if ! uv run python -m pytest -q "${tests[@]}"; then
   echo
   echo "pre-commit 擋下 commit：L0/L1 回歸失敗（先看上面的 L0 golden 差異題目）。"
   echo "  刻意改行為 → 依 tests/golden/README.md 與 docs/evaluation.md#regression 更新基準，"
