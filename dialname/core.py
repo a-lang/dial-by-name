@@ -312,6 +312,8 @@ class Person:
     given_variants: list[list[str]] = field(default_factory=list)   # 名的拼音變體
     given_fuzzy: list[list[str]] = field(default_factory=list)
     alias_keys: set[str] = field(default_factory=set)               # 小名／英文名的同音鍵
+    title_key: str = ""             # 正規化後的職稱（比對用）
+    alias_norms: list[str] = field(default_factory=list)   # aliases 的正規化形式，與 aliases 同序
 
 
 @dataclass
@@ -343,6 +345,9 @@ def build_person(p: Person) -> Person:
     p.sur_fuzzy = [[fuzzy_syllable(s) for s in v] for v in p.sur_variants]
     p.given_variants = pinyin_variants(given) if given else []
     p.given_fuzzy = [[fuzzy_syllable(s) for s in v] for v in p.given_variants]
+    p.title_key = normalize(p.title) if p.title else ""
+    # `.lower()` 不可省：normalize() 只折 ASCII 大小寫，非 ASCII 大寫別名（É、Á…）靠它
+    p.alias_norms = [normalize(a).lower() for a in p.aliases]
     p.alias_keys = set()
     for alias in p.aliases:
         p.alias_keys |= name_match_keys(alias)
@@ -352,15 +357,16 @@ def build_person(p: Person) -> Person:
 # --------------------------------------------------------------------------- #
 # 比對
 # --------------------------------------------------------------------------- #
-def query_features(query: str) -> tuple[list[list[str]], list[str]]:
+def query_features(query: str) -> tuple[list[list[str]], list[list[str]], list[str]]:
     """查詢的拼音特徵只算一次（原本每個候選人重算一次，是最大的效能浪費）。
 
-    回傳 (破音字變體, 聲母序列)。姓名分開計分之後，整串的模糊音版本不再需要，
-    模糊音改在 `_part_sim()` 內對「姓」「名」各自計算。
+    回傳 (破音字變體, 模糊音變體, 聲母序列)。模糊音在 `_part_sim()` 內對「姓」「名」
+    各自計算，這裡先算好整串的版本讓每個候選共用。
     """
     variants = pinyin_variants(query)
+    fuzzy = [[fuzzy_syllable(s) for s in v] for v in variants]
     initials = [initials_of(v) for v in variants]
-    return variants, initials
+    return variants, fuzzy, initials
 
 
 # 六項加權：改權重只改這裡，name_score() 與 trace 的拆解都吃同一份
@@ -410,13 +416,15 @@ class ScoreParts:
 
 def _part_sim(
     q_syls: list[str],
+    q_fuzzy: list[str],
     tight_variants: list[list[str]],
     fuzzy_variants: list[list[str]],
 ) -> float:
     """一段（姓或名）的拼音吻合度：tight 與模糊音兩層取較高者。
 
     模糊音層乘 0.9：只在「合併後明顯更接近」時才勝出（林/凌、陳/程），
-    否則真同音的 tight 應該主導。
+    否則真同音的 tight 應該主導。`q_fuzzy` 是同一個破音字組合的模糊音版本，
+    由 `query_features()` 一次算好（與 `q_syls` 取自同一組變體）。
     """
     if not q_syls or not tight_variants:
         return 0.0
@@ -425,12 +433,30 @@ def _part_sim(
         (0.6 * fuzz.ratio(qs, " ".join(v)) + 0.4 * fuzz.partial_ratio(qs, " ".join(v))) / 100.0
         for v in tight_variants
     )
-    qf = " ".join(fuzzy_syllable(s) for s in q_syls)
+    if not fuzzy_variants:
+        return best_t
+    qf = " ".join(q_fuzzy)
     best_f = max(
         (0.6 * fuzz.ratio(qf, " ".join(v)) + 0.4 * fuzz.partial_ratio(qf, " ".join(v))) / 100.0
         for v in fuzzy_variants
-    ) if fuzzy_variants else 0.0
+    )
     return max(best_t, 0.9 * best_f)
+
+
+def _alias_hit(p: Person, q: str, raw: str | None) -> str | None:
+    """命中的 alias 原文；取**第一筆**命中。
+
+    舊碼逐 alias 迴圈：第一次命中就把 score 拉到 0.95，之後 `if score < 0.95` 不再成立，
+    所以 `part.override` 實際保留的是第一筆——這裡必須同序回傳。
+
+    `raw` 是剝贅詞前的整句（見 `score_breakdown` 的說明），避免「王伯伯」被剝成「王」後對不到 alias。
+    """
+    haystack = (q if raw is None else q + "\x00" + raw).lower()
+    for alias, a in zip(p.aliases, p.alias_norms):
+        # 反向包含要求 q 至少 2 字，否則單姓會被 alias「王伯伯」反向命中
+        if a and (a in haystack or (len(q) >= 2 and q.lower() in a)):
+            return alias
+    return None
 
 
 def score_breakdown(
@@ -447,13 +473,23 @@ def score_breakdown(
     if not query:
         return ScoreParts()
     q = query
-    q_variants, q_init = features or query_features(q)
+    q_variants, q_fuzzy, q_init = features or query_features(q)
+
+    # 這幾項與破音字變體無關（查詢端不變量或每次都相同）：每個候選算一次就好
+    char = fuzz.ratio(q, p.name_key) / 100.0
+    char_partial = fuzz.partial_ratio(q, p.name_key) / 100.0
+    # 字數吻合度：2 字名 vs 3 字查詢 = 2/3；同字數 = 1.0。
+    # 只給「字有對上」的候選：實測亂句「我要問發票的事」→ q='發票事' 與 范曉琪
+    # 字數剛好相同（3 vs 3）且拼音序相似（tight 0.75），若無條件給 0.14 的字數分，
+    # 一個漢字都沒對上也會被推過 MIN_SCORE 0.45，變成「亂句抓到人」。
+    # char_partial == 0 → 視為沒有名字證據，字數分不計。
+    len_q, len_n = len(q), len(p.name_key)
+    length_sim = min(len_q, len_n) / max(len_q, len_n) if char_partial > 0 and len_q and len_n else 0.0
+    alias = _alias_hit(p, q, raw)
 
     best: ScoreParts | None = None
     for i, qv in enumerate(q_variants):
-        char = fuzz.ratio(q, p.name_key) / 100.0
-        char_partial = fuzz.partial_ratio(q, p.name_key) / 100.0
-
+        qv_f = q_fuzzy[i]       # 同一個破音字組合的模糊音版本（`query_features` 保證同序同長）
         # 姓與名分開算拼音吻合：姓的音節數由名冊決定（複姓 2 個音節）。
         # 兩種對齊都算：
         #   A. 查詢前 k 個音節＝姓（正常情況）
@@ -461,9 +497,10 @@ def score_breakdown(
         # 名的部分取兩者較高者；姓只有 A 有意義。
         k_sur = len(p.sur_variants[0]) if p.sur_variants else 0
         q_sur = qv[:k_sur] if k_sur else []
-        sur = _part_sim(q_sur, p.sur_variants, p.sur_fuzzy)
-        given_a = _part_sim(qv[k_sur:] if k_sur else list(qv), p.given_variants, p.given_fuzzy)
-        given_b = _part_sim(list(qv), p.given_variants, p.given_fuzzy)
+        q_sur_fuzzy = qv_f[:k_sur] if k_sur else []
+        sur = _part_sim(q_sur, q_sur_fuzzy, p.sur_variants, p.sur_fuzzy)
+        given_a = _part_sim(qv[k_sur:], qv_f[k_sur:], p.given_variants, p.given_fuzzy)
+        given_b = _part_sim(list(qv), list(qv_f), p.given_variants, p.given_fuzzy)
         given = max(given_a, given_b)
 
         # 完全沒有漢字重疊時，拼音只給半權重（見 PINYIN_EVIDENCE_NO_CHAR）
@@ -472,16 +509,6 @@ def score_breakdown(
             given *= PINYIN_EVIDENCE_NO_CHAR
 
         ini = max((fuzz.ratio(qi, ni) / 100.0 for qi in q_init for ni in p.initials), default=0.0)
-
-        # 字數吻合度：2 字名 vs 3 字查詢 = 2/3；同字數 = 1.0。
-        # 只給「字有對上」的候選：實測亂句「我要問發票的事」→ q='發票事' 與 范曉琪
-        # 字數剛好相同（3 vs 3）且拼音序相似（tight 0.75），若無條件給 0.14 的字數分，
-        # 一個漢字都沒對上也會被推過 MIN_SCORE 0.45，變成「亂句抓到人」。
-        # char_partial == 0 → 視為沒有名字證據，字數分不計。
-        len_q, len_n = len(q), len(p.name_key)
-        length_sim = 0.0
-        if char_partial > 0 and len_q and len_n:
-            length_sim = min(len_q, len_n) / max(len_q, len_n)
 
         part = ScoreParts(char, char_partial, sur, given, ini, length_sim, variant=i)
         weighted = sum(getattr(part, k) * w for k, w in WEIGHTS.items())
@@ -508,29 +535,21 @@ def score_breakdown(
                 part.override = f"name-prefix→{0.55 + 0.4 * ratio:.3f}"
             score = max(score, 0.55 + 0.4 * ratio)
 
-        # 英文/別名（也看未剝詞的整句，見 raw 的說明；反向包含仍以剝詞後的 q 判斷）
-        haystack = (q if raw is None else q + "\x00" + raw).lower()
-        alias_hit = False
-        for alias in p.aliases:
-            a = normalize(alias).lower()
-            # 反向包含（q 是 alias 的子字串）要求 q 至少 2 字：否則「王先生」會因為
-            # alias「王伯伯」而以 q='王' 反向命中，單姓就被誤認成指名道姓。
-            if a and (a in haystack or (len(q) >= 2 and q.lower() in a)):
-                if score < 0.95:
-                    part.override = f"alias:{alias}→0.95"
-                score = max(score, 0.95)
-                alias_hit = True
+        # 英文/別名（比對見 `_alias_hit`：也看未剝詞的整句；反向包含仍以剝詞後的 q 判斷）
+        if alias is not None:
+            if score < 0.95:
+                part.override = f"alias:{alias}→0.95"
+            score = max(score, 0.95)
 
         # 單字查詢（只說姓）本質上不可能唯一 → 壓分，交給澄清流程。
         # 但 alias 命中是「指名道姓」等級的證據（例如 alias 就登記「王伯伯」），不受 cap 限制。
-        if alias_hit:
-            pass
-        elif len(q) <= 1 and score > 0.62:
-            score = 0.62
-            part.cap = "len==1→cap 0.62"
-        elif len(q) == 2 and len(p.name_key) >= 3 and score > 0.88:
-            score = 0.88
-            part.cap = "len==2→cap 0.88"
+        if alias is None:
+            if len_q <= 1 and score > 0.62:
+                score = 0.62
+                part.cap = "len==1→cap 0.62"
+            elif len_q == 2 and len_n >= 3 and score > 0.88:
+                score = 0.88
+                part.cap = "len==2→cap 0.88"
 
         part.final = round(score, 4)
         if best is None or part.final > best.final:
@@ -598,7 +617,7 @@ def dept_match(query: str, departments: list[Department]) -> tuple[Department | 
 
 
 def title_match(query: str, p: Person) -> bool:
-    return bool(p.title) and normalize(p.title) in query
+    return bool(p.title_key) and p.title_key in query
 
 
 def is_given_name_query(q: str, p: Person) -> bool:
@@ -635,6 +654,7 @@ MIN_SCORE = 0.45   # 低於此分數一律當作「沒有可信候選」
 ALIAS_MATCH_SCORE = 0.95   # alias（小名／英文名）命中＝指名道姓，直接給這個分數
 HOMOPHONE_FLOOR = 0.70   # 第二名要到此分數，才把「同音兄弟」當成風險（唯一入口）
 CONFIDENT_SCORE = 0.92   # 第一名要到此分數才可能跳過澄清
+SWEEP_BELOW = 0.75   # 桶路徑 top 低於此分數時再全掃一次（首音節桶只加速有信心的大多數）
 
 # 部門／職稱當「強訊號」時的加減分（唯一入口；消融實驗靠改這裡）
 DEPT_BONUS = 0.10        # 候選與來電者所說的部門相同
@@ -675,7 +695,6 @@ def _search(
     departments: list[Department],
     top_k: int = 20,
     pool=None,
-    _fallback: bool = True,
     _explain: dict | None = None,
     alias_pids: dict[str, set[str]] | None = None,
     surname_firsts: set[str] | None = None,
@@ -705,7 +724,7 @@ def _search(
         _explain.update(
             normalized=q, noise_removed=noise_log or [], cleaned=q_clean,
             dept=dept.name if dept else None, dept_residual=q_name,
-            pool="bucket" if pool is not None else "full", rows=[], fallback=False,
+            pool="bucket" if pool is not None else "full", rows=[],
             pool_size=0, dept_scoped=False,
         )
 
@@ -800,25 +819,13 @@ def _search(
 
     scored.sort(key=lambda c: (-c.score, c.person.pid))
     # 發音完全不像的同字數姓名不是同一個人（王大明≠王小明）；清掉之後若全滅，
-    # 下面的 fallback 會再全掃一次，兩條路徑都經過同一道濾網。
+    # 呼叫端 `Directory._search_passes()` 會再全掃一次，兩條路徑都經過同一道濾網。
     # alias 命中的候選不受這道規則約束：小名本來就不會跟本名發音相近。
     scored = [
         c for c in scored
         if "alias" in c.reasons or not _incompatible_name(q_name, c.person)
     ]
-    # alias 分支是權威判定，不可以被「全掃」覆蓋掉（否則梅林又會被林志明撿回去）
-    if not scored and _fallback and pool is not None and alias_pool is None:
-        # 桶/部門縮小後全滅 → 只回退一次全掃（用旗標，不要用物件 identity 判斷，
-        # 否則 scoped 每次都是新 list，會無限遞迴）
-        if _explain is not None:
-            _explain["fallback"] = True
-        return _search(utterance, people, departments, top_k, _fallback=False, _explain=_explain)
     return scored[:top_k], dept, q_name
-
-
-def search(utterance: str, people: list[Person], departments: list[Department], top_k: int = 20):
-    """便利函式（每次呼叫都重建索引，只建議用在小目錄或測試）。"""
-    return Directory(people, departments).search(utterance, top_k)
 
 
 # --------------------------------------------------------------------------- #
@@ -875,35 +882,55 @@ class Directory:
             return self.people
         return [self._by_pid[i] for i in ids]
 
-    def search_meta(
-        self, utterance: str, top_k: int = 20
-    ) -> tuple[list[Candidate], Department | None, str, dict]:
-        """`search()` 加上分支資訊：`{"alias": bool, "given_like": bool}`。
+    def _search_passes(self, utterance: str, top_k: int, *, explain: bool) -> tuple[dict, dict | None]:
+        """桶掃一次；低信心或無候選時再全掃一次。回傳 (桶結果, 全掃結果｜None)。
 
-        `alias`＝這次是 alias 命中（候選都帶 `alias` 標記）；
-        `given_like`＝無姓氏、查無 alias，但發音像名冊裡某人的名 → 決策層轉總機。
+        每個結果是 {"cands", "dept", "q", "meta", "explain"}；`explain` 為 False 時最後一項是 None。
         """
-        meta: dict = {"alias": False, "given_like": False}
         kwargs = dict(
             alias_pids=self._alias_pids,
             surname_firsts=self.surname_firsts,
             given_keys=self._given_keys,
         )
-        cands, dept, q = _search(
-            utterance, self.people, self.departments, top_k,
-            pool=self._pool, meta=meta, **kwargs,
-        )
+
+        def run(pool=None) -> dict:
+            meta: dict = {"alias": False, "given_like": False}
+            ex: dict | None = {} if explain else None
+            cands, dept, q = _search(
+                utterance, self.people, self.departments, top_k,
+                pool=pool, _explain=ex, meta=meta, **kwargs,
+            )
+            return {"cands": cands, "dept": dept, "q": q, "meta": meta, "explain": ex}
+
+        bucket = run(self._pool)
         # 信心不足時補一次全掃：桶只用來加速「有信心」的多數情況，不能讓它造成漏人。
         # alias 分支是權威判定，不做補掃（否則會把「梅林」撿回林志明）。
-        if not meta["alias"] and (not cands or cands[0].score < 0.75):
-            full_meta: dict = {"alias": False, "given_like": False}
-            full, dept2, q2 = _search(
-                utterance, self.people, self.departments, top_k,
-                meta=full_meta, **kwargs,
-            )
-            if not cands or (full and full[0].score > cands[0].score):
-                return full, dept2, q2, full_meta
-        return cands, dept, q, meta
+        if not bucket["meta"]["alias"] and (
+            not bucket["cands"] or bucket["cands"][0].score < SWEEP_BELOW
+        ):
+            return bucket, run()
+        return bucket, None
+
+    @staticmethod
+    def _prefer(bucket: dict, full: dict | None) -> dict:
+        """全掃只在「桶路徑無候選」或「全掃 top 更高」時取代桶結果。"""
+        if full is None:
+            return bucket
+        if not bucket["cands"]:
+            return full
+        if full["cands"] and full["cands"][0].score > bucket["cands"][0].score:
+            return full
+        return bucket
+
+    def search_meta(self, utterance: str, top_k: int = 20) -> tuple[list[Candidate], Department | None, str, dict]:
+        """`search()` 加上分支資訊：`{"alias": bool, "given_like": bool}`。
+
+        `alias`＝這次是 alias 命中（候選都帶 `alias` 標記）；
+        `given_like`＝無姓氏、查無 alias，但發音像名冊裡某人的名 → 決策層轉總機。
+        """
+        bucket, full = self._search_passes(utterance, top_k, explain=False)
+        chosen = self._prefer(bucket, full)
+        return chosen["cands"], chosen["dept"], chosen["q"], chosen["meta"]
 
     def search(self, utterance: str, top_k: int = 20) -> tuple[list[Candidate], Department | None, str]:
         cands, dept, q, _meta = self.search_meta(utterance, top_k)
@@ -915,39 +942,18 @@ class Directory:
         刻意重用同一組 `_search` / `score_breakdown`，不另外實作評分，
         否則 trace 印出來的數字會跟正式流程漂移。
         """
-        bucket: dict = {}
-        meta: dict = {"alias": False, "given_like": False}
-        kwargs = dict(
-            alias_pids=self._alias_pids,
-            surname_firsts=self.surname_firsts,
-            given_keys=self._given_keys,
-        )
-        cands, dept, q = _search(
-            utterance, self.people, self.departments, top_k,
-            pool=self._pool, _explain=bucket, meta=meta, **kwargs,
-        )
-        out = {
+        bucket, full = self._search_passes(utterance, top_k, explain=True)
+        chosen = self._prefer(bucket, full)
+        return {
             "utterance": utterance,
-            "chosen": "bucket",
-            "cands": cands,
-            "dept": dept,
-            "q_name": q,
-            "bucket": bucket,
-            "meta": meta,
-            "full": None,
+            "chosen": "bucket" if chosen is bucket else "full",
+            "cands": chosen["cands"],
+            "dept": chosen["dept"],
+            "q_name": chosen["q"],
+            "bucket": bucket["explain"],
+            "meta": chosen["meta"],
+            "full": None if full is None else full["explain"],
         }
-        # 與 search() 相同的補掃條件（alias 分支不做補掃）
-        if not meta["alias"] and (not cands or cands[0].score < 0.75):
-            full: dict = {}
-            f_meta: dict = {"alias": False, "given_like": False}
-            f_cands, f_dept, f_q = _search(
-                utterance, self.people, self.departments, top_k,
-                _explain=full, meta=f_meta, **kwargs,
-            )
-            out["full"] = full
-            if not cands or (f_cands and f_cands[0].score > cands[0].score):
-                out.update(chosen="full", cands=f_cands, dept=f_dept, q_name=f_q, meta=f_meta)
-        return out
 
 
 # --------------------------------------------------------------------------- #
@@ -1020,6 +1026,15 @@ def same_surname_homophone(a: Person, b: Person) -> bool:
     return bool(ga.intersection(gb))
 
 
+def rival_of(top: Person, other: Person, score: float, floor: float) -> bool:
+    """`other` 是不是 `top` 的同音兄弟：同音／近音且夠格，或同姓＋名同音不同字（不看分數）。
+
+    這是「同音對手」的唯一定義：`needs_clarification()`、`clarify_plan()` 與
+    `homophone_only()` 必須用同一個判定，否則會出現「判定要問、又判定問了沒用」。
+    """
+    return (score >= floor and confusable(top, other)) or same_surname_homophone(top, other)
+
+
 def needs_clarification(
     cands: list[Candidate],
     margin: float = 0.06,
@@ -1043,11 +1058,8 @@ def needs_clarification(
         return True, "no-candidate"
     top = cands[0]
     second = cands[1] if len(cands) > 1 else None
-    if second is not None:
-        if second.score >= homophone_floor and confusable(top.person, second.person):
-            return True, "homophone-sibling"
-        if same_surname_homophone(top.person, second.person):
-            return True, "homophone-sibling"
+    if second is not None and rival_of(top.person, second.person, second.score, homophone_floor):
+        return True, "homophone-sibling"
     if top.score < confident:
         return True, "low-score"
     if second is not None and top.score - second.score < margin:

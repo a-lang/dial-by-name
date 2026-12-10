@@ -5,11 +5,16 @@
 正式運行模式是**手動** `scripts/agi.sh`（2026-11-25 裁定不實裝 systemd）：**重開機不會自動起服務**，
 開機後要手動 `scripts/agi.sh start`。systemd 是選用路，見下節，兩者**不可同時跑**（port 衝突）。
 
+部署樹固定在 `/opt/dial-by-name`。**不要**搬回 `/var/lib/asterisk` 底下：那是 FreePBX web 帳號的
+家目錄，開機 `fwconsole chown` 會把樹內**檔案** chmod 0644（exec bit 被拔），
+`scripts/agi.sh` 與 `.venv/bin/` 的 entry point 會直接失效；原因與條件見
+[`deploy.md#account`](deploy.md#account)。
+
 <a id="start"></a>
 ## 啟停：`scripts/agi.sh`
 
 ```bash
-cd /var/lib/asterisk/dial-by-name
+cd /opt/dial-by-name
 
 # 啟動／停止／重啟（.env 已含 userman 設定：AGI_PBX_DB=1、AGI_SOURCE_DIRECTORY）
 scripts/agi.sh start
@@ -69,7 +74,7 @@ tail -n 5 out/agi.log   # 必須看到 roster: source='Test Directory' people=N 
 running: pid 4242  listen 127.0.0.1:4573
 LISTEN 0      128                 127.0.0.1:4573       0.0.0.0:*
 sweeper: alive  age=0.4s  active=0  last_sweep=2026-11-26T10:00:00+08:00
-jsonl: 2026-11-26T09:59:58+08:00  /var/lib/asterisk/dial-by-name/out/calls/20261126.jsonl
+jsonl: 2026-11-26T09:59:58+08:00  /opt/dial-by-name/out/calls/20261126.jsonl
 ```
 
 <a id="roster"></a>
@@ -92,7 +97,7 @@ jsonl: 2026-11-26T09:59:58+08:00  /var/lib/asterisk/dial-by-name/out/calls/20261
 ## 故障演練：STT key 失效
 
 ```bash
-cd /var/lib/asterisk/dial-by-name
+cd /opt/dial-by-name
 cp -p .env /tmp/dbn.env.bak
 sed -i '/^ELEVENLABS_API_KEY=/s/=.*/=/' .env   # 清空值，不刪行
 scripts/agi.sh restart
@@ -116,9 +121,9 @@ After=network.target
 Type=simple
 User=asterisk
 Group=asterisk
-WorkingDirectory=/var/lib/asterisk/dial-by-name
-EnvironmentFile=/var/lib/asterisk/dial-by-name/.env
-ExecStart=/var/lib/asterisk/dial-by-name/.venv/bin/python agi_server.py \
+WorkingDirectory=/opt/dial-by-name
+EnvironmentFile=/opt/dial-by-name/.env
+ExecStart=/opt/dial-by-name/.venv/bin/python agi_server.py \
   --pbx-db --source-directory "Test Directory" \
   --logs out/calls --health out/agi.health.json
 ExecReload=/bin/kill -HUP $MAINPID

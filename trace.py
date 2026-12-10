@@ -117,8 +117,6 @@ def render(utt: str, history: list[str], tr: dict, decision, attempt: int,
             note += f"；{tail} → 採用桶路徑"
     if ex.get("dept_scoped"):
         note += "（部門收斂）"
-    if ex.get("fallback"):
-        note += "；觸發 fallback 全掃"
     add(f"⑤ 候選池        {note}")
 
     # ⑥ 候選與分數拆解
@@ -239,7 +237,6 @@ def to_json(utt: str, history: list[str], tr: dict, decision, attempt: int) -> d
             "pool": ex["pool"],
             "pool_size": ex.get("pool_size"),
             "dept_scoped": ex.get("dept_scoped", False),
-            "fallback": ex.get("fallback", False),
             "weights": WEIGHTS,
             "rows": [
                 {**{k: v for k, v in r.items() if k != "parts"},

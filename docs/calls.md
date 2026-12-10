@@ -172,7 +172,7 @@
 前置：PBX 已同步本版程式並重啟 AGI；`docs/dialplan.md` §3.8 冒煙通過；本機
 `uv run scripts/calls.py check` 已是 exit 0。決策層沒綠就撥，只會把程式問題記成 STT 問題。
 
-1. **撥號前先設本次場次專屬日誌**（在 PBX 的部署樹 `/var/lib/asterisk/dial-by-name/`）。不要和生產日誌共用檔案：
+1. **撥號前先設本次場次專屬日誌**（在 PBX 的部署樹 `/opt/dial-by-name/`）。不要和生產日誌共用檔案：
    真實來電會插入、跨午夜會散成兩檔、重撥是新 `call_id`，`compare` 一定錯位。
 
    ```bash
@@ -192,7 +192,7 @@
 3. **拉回本機的場次日誌**（只拉日誌目錄；wav 不拉）：
 
    ```bash
-   scp -r asterisk@my-ipbx2025:/var/lib/asterisk/dial-by-name/out/calls/test-YYYYMMDD out/calls/
+   scp -r asterisk@my-ipbx2025:/opt/dial-by-name/out/calls/test-YYYYMMDD out/calls/
    ```
 
    > **錄音檔即時刪除（隱私政策）**：`result` 與 TTL sweeper 在服務內就刪掉兩支 wav，

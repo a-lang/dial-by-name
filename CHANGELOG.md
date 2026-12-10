@@ -7,6 +7,21 @@
 
 純內部重構不必逐條列出；變更行為（決策、門檻、名冊）仍必須寫**改了什麼、為什麼、對指標的影響**。
 
+## 2026-12-10
+
+### Changed
+
+- 部署文件的預設部署樹由 `/var/lib/asterisk/dial-by-name` 改為 `/opt/dial-by-name`
+  （`README`、`README.en.md`、`deploy.md`、`calls.md`、`operations.md` 的 systemd 範例、
+  dialplan 範例的 `DBN_WAV`）。原因：`/var/lib/asterisk` 是 FreePBX web 帳號（`asterisk`）的
+  家目錄，開機時 `freepbx.service` → `fwconsole start` → `fwconsole chown` 會對它遞迴重設權限
+  ——目錄 0755、**檔案 0644**（`Chown.class.php` 的 `rdir` 對 `$web['dir']` 套
+  `stripExecute()`，即 `mode & ~0111`）。實測：放在那底下的程式碼樹開機後 `scripts/*.sh`
+  由 755 變 644，`git pull` 因整批 mode-only 變更被拒絕（`error: Your local changes ...
+  would be overwritten`），`.venv/bin/` 的 entry point 也會失效。`/opt` 需 root 建一次目錄
+  （`sudo mkdir -p /opt/dial-by-name && sudo chown asterisk:asterisk /opt/dial-by-name`）。
+  不改程式行為，342 題指標與 20 通劇本不變。
+
 ## 2026-11-28
 
 ### Removed

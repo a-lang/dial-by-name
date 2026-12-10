@@ -39,22 +39,78 @@
 ## 快速開始
 
 在 PBX 上以 `asterisk` 帳號操作；完整指令與失敗排查在 [`docs/deploy.md`](docs/deploy.md)。
+以下六步都在部署樹 `/opt/dial-by-name` 內執行。
 
-1. **取得程式碼**（約 1 分鐘）— `git clone <repo-url> /var/lib/asterisk/dial-by-name`
-   預期：`ls pyproject.toml uv.lock` 兩個檔名都在。
-2. **建 `.venv`**（約 2 分鐘）— `uv sync`
-   預期：`.venv/bin/python -V` → `Python 3.11.x`。
-3. **建可寫目錄**（10 秒）— `mkdir -p recordings out/calls && chmod -R 0770 recordings out`
-   預期：`touch recordings/.probe out/calls/.probe` 不報錯。
-4. **寫 `.env`**（約 1 分鐘）— 照 [`deploy.md#env`](docs/deploy.md#env) 的範本；金鑰不進指令行。
-   預期：`ls -l .env` 權限 `-rw-------`。
-5. **放 19 支提示音**（約 5 分鐘）— PBX 上 `mkdir -p /var/lib/asterisk/sounds/dbn/zh`；
-   開發端 `uv run scripts/check_sounds.py <目錄>`，再
-   `scp <目錄>/*.wav asterisk@<pbx>:/var/lib/asterisk/sounds/dbn/zh/`。
-   預期：`OK: 19 個音檔齊全且格式正確`；`ls …/dbn/zh/*.wav | wc -l` → `19`。
-6. **啟動看金絲雀**（10 秒）— `scripts/agi.sh start`；`tail -n 5 out/agi.log`
-   預期：`started pid <pid>  listen 127.0.0.1:4573` 與
-   `roster: source='…' people=N aliases=M departments=D`。
+**1. 取得程式碼**（約 1 分鐘）
+
+```bash
+sudo mkdir -p /opt/dial-by-name && sudo chown asterisk:asterisk /opt/dial-by-name   # 只需 root 這一次
+git clone <repo-url> /opt/dial-by-name
+cd /opt/dial-by-name
+```
+
+不要放 `/var/lib/asterisk` 底下：FreePBX 開機會把樹內檔案 chmod 0644（見 [`deploy.md#account`](docs/deploy.md#account)）。
+預期：`ls pyproject.toml uv.lock` 兩個檔名都在。
+
+**2. 建 `.venv`**（約 2 分鐘）
+
+```bash
+uv sync
+```
+
+預期：`.venv/bin/python -V` → `Python 3.11.x`。
+
+**3. 建可寫目錄**（10 秒）
+
+```bash
+mkdir -p recordings out/calls
+chmod -R 0770 recordings out
+touch recordings/.probe out/calls/.probe
+```
+
+預期：`touch` 不報錯；報錯＝服務寫不進去。
+
+**4. 寫 `.env`**（約 1 分鐘）
+
+```bash
+tee .env >/dev/null <<'EOF'
+ELEVENLABS_API_KEY=
+AGI_PBX_DB=1
+AGI_SOURCE_DIRECTORY="Test Directory"
+EOF
+chmod 600 .env
+```
+
+`ELEVENLABS_API_KEY` 用編輯器填，不進指令行；含 `DBN_MYSQL_*` 四鍵的完整範本見 [`deploy.md#env`](docs/deploy.md#env)。
+預期：`ls -l .env` 權限 `-rw-------`。
+
+**5. 放 19 支提示音**（約 5 分鐘）
+
+這 19 支音檔 repo 不含，要**自己錄音或 TTS 合成**（每支該念什麼、何時播見 [`sounds.md`](docs/sounds.md)）；
+下面只是把做好的檔案放上去。PBX 上先建目錄：
+
+```bash
+mkdir -p /var/lib/asterisk/sounds/dbn/zh
+```
+
+開發端先驗格式再上傳：
+
+```bash
+uv run scripts/check_sounds.py <音檔目錄>
+scp <音檔目錄>/*.wav asterisk@<pbx>:/var/lib/asterisk/sounds/dbn/zh/
+```
+
+預期：`OK: 19 個音檔齊全且格式正確`；PBX 上 `ls /var/lib/asterisk/sounds/dbn/zh/*.wav | wc -l` 回 `19`。
+
+**6. 啟動看金絲雀**（10 秒）
+
+```bash
+scripts/agi.sh start
+tail -n 5 out/agi.log
+```
+
+預期：`started pid <pid>  listen 127.0.0.1:4573` 與
+`roster: source='…' people=N aliases=M departments=D`。
 
 userman 模式的 `data/aliases.json`、dialplan 貼上與冒煙撥號是 [`deploy.md`](docs/deploy.md) 的第 5、7、9 步。
 

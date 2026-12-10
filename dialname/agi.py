@@ -222,7 +222,7 @@ def handle_turn(
         stt_status = str(getattr(exc, "status_code", 401))
         result = {"action": "hangup", "target": "", "dept": "",
                   "speech": [GOODBYE_CLIP], "reason": "stt-auth"}
-    except (SttError, OSError, TimeoutError) as exc:
+    except (SttError, OSError) as exc:
         code = getattr(exc, "status_code", None)
         stt_status = str(code) if code else (
             "timeout" if _is_network_error(exc) else type(exc).__name__

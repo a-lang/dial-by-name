@@ -39,22 +39,81 @@ A Chinese-language "say a name / department → extension" layer for [FreePBX](h
 ## Quick start
 
 Operate on the PBX as the `asterisk` user; full commands and failure troubleshooting are in [`docs/deploy.md`](docs/deploy.md).
+All six steps run inside the deployment tree `/opt/dial-by-name`.
 
-1. **Get the code** (~1 min) — `git clone <repo-url> /var/lib/asterisk/dial-by-name`
-   Expect: both `pyproject.toml` and `uv.lock` show up in `ls`.
-2. **Create `.venv`** (~2 min) — `uv sync`
-   Expect: `.venv/bin/python -V` → `Python 3.11.x`.
-3. **Create writable directories** (10 s) — `mkdir -p recordings out/calls && chmod -R 0770 recordings out`
-   Expect: `touch recordings/.probe out/calls/.probe` succeeds without error.
-4. **Write `.env`** (~1 min) — follow the template in [`deploy.md#env`](docs/deploy.md#env); never put keys on the command line.
-   Expect: `ls -l .env` shows mode `-rw-------`.
-5. **Install the 19 prompt sounds** (~5 min) — on the PBX `mkdir -p /var/lib/asterisk/sounds/dbn/zh`;
-   on the dev machine `uv run scripts/check_sounds.py <dir>`, then
-   `scp <dir>/*.wav asterisk@<pbx>:/var/lib/asterisk/sounds/dbn/zh/`.
-   Expect: `OK: 19 個音檔齊全且格式正確`; `ls …/dbn/zh/*.wav | wc -l` → `19`.
-6. **Start and watch the canary** (10 s) — `scripts/agi.sh start`; `tail -n 5 out/agi.log`
-   Expect: `started pid <pid>  listen 127.0.0.1:4573` and
-   `roster: source='…' people=N aliases=M departments=D`.
+**1. Get the code** (~1 min)
+
+```bash
+sudo mkdir -p /opt/dial-by-name && sudo chown asterisk:asterisk /opt/dial-by-name   # root only this once
+git clone <repo-url> /opt/dial-by-name
+cd /opt/dial-by-name
+```
+
+Do not put it under `/var/lib/asterisk`: FreePBX boots with a chmod to 0644 on the files there
+(see [`deploy.md#account`](docs/deploy.md#account)).
+Expect: both `pyproject.toml` and `uv.lock` show up in `ls`.
+
+**2. Create `.venv`** (~2 min)
+
+```bash
+uv sync
+```
+
+Expect: `.venv/bin/python -V` → `Python 3.11.x`.
+
+**3. Create writable directories** (10 s)
+
+```bash
+mkdir -p recordings out/calls
+chmod -R 0770 recordings out
+touch recordings/.probe out/calls/.probe
+```
+
+Expect: `touch` succeeds; an error means the service cannot write.
+
+**4. Write `.env`** (~1 min)
+
+```bash
+tee .env >/dev/null <<'EOF'
+ELEVENLABS_API_KEY=
+AGI_PBX_DB=1
+AGI_SOURCE_DIRECTORY="Test Directory"
+EOF
+chmod 600 .env
+```
+
+Fill `ELEVENLABS_API_KEY` with an editor, never on the command line; the full template with the
+`DBN_MYSQL_*` keys is in [`deploy.md#env`](docs/deploy.md#env).
+Expect: `ls -l .env` shows mode `-rw-------`.
+
+**5. Install the 19 prompt sounds** (~5 min)
+
+The repo ships no audio: **record them yourself or synthesize them with TTS** (what each clip says
+and when it plays is in [`sounds.md`](docs/sounds.md)). The steps below only upload files you already have.
+Create the target directory on the PBX:
+
+```bash
+mkdir -p /var/lib/asterisk/sounds/dbn/zh
+```
+
+On the dev machine, validate the format first, then upload:
+
+```bash
+uv run scripts/check_sounds.py <dir>
+scp <dir>/*.wav asterisk@<pbx>:/var/lib/asterisk/sounds/dbn/zh/
+```
+
+Expect: `OK: 19 個音檔齊全且格式正確`; on the PBX `ls /var/lib/asterisk/sounds/dbn/zh/*.wav | wc -l` prints `19`.
+
+**6. Start and watch the canary** (10 s)
+
+```bash
+scripts/agi.sh start
+tail -n 5 out/agi.log
+```
+
+Expect: `started pid <pid>  listen 127.0.0.1:4573` and
+`roster: source='…' people=N aliases=M departments=D`.
 
 In userman mode, `data/aliases.json`, pasting the dialplan and a smoke-test call are steps 5, 7 and 9 of [`deploy.md`](docs/deploy.md).
 

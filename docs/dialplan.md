@@ -38,7 +38,7 @@ exten => s,1,Answer()
  same => n(rec),Set(DBN_SPEECH=)
  ; 每輪重置：AGI 若靜默失敗（一個變數都沒送），落在 fallback → 總機，不沿用上一輪的動作
  same => n,Set(DBN_ACTION=fallback)
- same => n,Set(DBN_WAV=/var/lib/asterisk/dial-by-name/recordings/${UNIQUEID}-${DBN_SEQ})
+ same => n,Set(DBN_WAV=/opt/dial-by-name/recordings/${UNIQUEID}-${DBN_SEQ})
  same => n,AGI(agi://127.0.0.1:4573,start,${DBN_WAV}-in.wav,${UNIQUEID},${DBN_SEQ})
  same => n,MixMonitor(,r(${DBN_WAV}-in.wav))
  ; silence=4s、max=10s、DBN_REC_OPTS=o 是按 0 轉總機（第二輪會清空）。不加 q 才會播 beep。

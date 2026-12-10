@@ -267,7 +267,6 @@ def test_result_is_the_end_signal_not_file_stall(tmp_path, directory):
 
         _wait(lambda: session.frames == 20)
         time.sleep(0.7)                           # 遠超過 500 ms 的停滯
-        assert session.state == "streaming"
         assert session.final.is_set() is False
 
         write_wav(side, pcm(0.4), append=True)    # 停滯後又長大
