@@ -24,7 +24,7 @@ from .core import (
     is_given_name_query,
     looks_incomplete_name,
     needs_clarification,
-    same_surname_homophone,
+    rival_of,
 )
 
 # 「只有一個候選」不等於「知道他是誰」：實機 8 通裡 0.48 的陌生人也被直接轉出去過
@@ -209,8 +209,7 @@ def clarify_plan(
         rival_depts = {
             c.person.dept_id
             for c in cands[1:]
-            if (c.score >= homophone_floor and confusable(top.person, c.person))
-            or same_surname_homophone(top.person, c.person)
+            if rival_of(top.person, c.person, c.score, homophone_floor)
         }
         if len(rival_depts | {top.person.dept_id}) > 1:
             return ["sounds/zh/q-which-dept"], [("0", OPERATOR_DEST, "總機")]
@@ -252,13 +251,13 @@ def homophone_only(cands: list[Candidate], homophone_floor: float = HOMOPHONE_FL
     if not cands:
         return False
     top = cands[0]
-    # 對手的判定要和 needs_clarification 完全一致（否則會出現「判定要問、又判定問了沒用」）：
+    # 對手的判定交給 `rival_of()`，與 needs_clarification 共用同一份定義（否則會出現
+    # 「判定要問、又判定問了沒用」）：
     #   ① 同音／近音且過 homophone_floor；或 ② 同姓＋名同音不同字（不受分數門檻限制）。
     # 不要用 plausible_options 的 band——0.56 這種分數會被 band 0.8 排除，於是誤判成還問得動。
     rivals = [
         c for c in cands[1:]
-        if (c.score >= homophone_floor and confusable(top.person, c.person))
-        or same_surname_homophone(top.person, c.person)
+        if rival_of(top.person, c.person, c.score, homophone_floor)
     ]
     if not rivals:
         return False                      # 沒有同音對手 → 問全名是有效的

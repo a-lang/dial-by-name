@@ -1020,6 +1020,15 @@ def same_surname_homophone(a: Person, b: Person) -> bool:
     return bool(ga.intersection(gb))
 
 
+def rival_of(top: Person, other: Person, score: float, floor: float) -> bool:
+    """`other` 是不是 `top` 的同音兄弟：同音／近音且夠格，或同姓＋名同音不同字（不看分數）。
+
+    這是「同音對手」的唯一定義：`needs_clarification()`、`clarify_plan()` 與
+    `homophone_only()` 必須用同一個判定，否則會出現「判定要問、又判定問了沒用」。
+    """
+    return (score >= floor and confusable(top, other)) or same_surname_homophone(top, other)
+
+
 def needs_clarification(
     cands: list[Candidate],
     margin: float = 0.06,
@@ -1043,11 +1052,8 @@ def needs_clarification(
         return True, "no-candidate"
     top = cands[0]
     second = cands[1] if len(cands) > 1 else None
-    if second is not None:
-        if second.score >= homophone_floor and confusable(top.person, second.person):
-            return True, "homophone-sibling"
-        if same_surname_homophone(top.person, second.person):
-            return True, "homophone-sibling"
+    if second is not None and rival_of(top.person, second.person, second.score, homophone_floor):
+        return True, "homophone-sibling"
     if top.score < confident:
         return True, "low-score"
     if second is not None and top.score - second.score < margin:

@@ -78,16 +78,15 @@
 C 是純 margin 檢查抓不到的。判斷條件因此不能只看分數差：
 
 ```python
-if second is not None:      # 順序很重要：同音檢查必須排在「低信心」之前
-    if second.score >= HOMOPHONE_FLOOR and confusable(top, second):
-        return True, "homophone-sibling"
-    if same_surname_homophone(top, second):      # 同姓＋名同音不同字（不看分數）
-        return True, "homophone-sibling"
+if second is not None and rival_of(top, second, second.score, HOMOPHONE_FLOOR):
+    return True, "homophone-sibling"      # 順序很重要：同音檢查必須排在「低信心」之前
 if top.score < CONFIDENT_SCORE:
     return True, "low-score"
 ```
 
-`confusable()` 比對的是 tight 或 loose 拼音鍵的交集。這條把合成測資的
+`rival_of()` ＝「同音／近音且過 `HOMOPHONE_FLOOR`」或「同姓＋名同音不同字（不看分數）」，
+同一個判定也被 `clarify_plan()` 與 `homophone_only()` 使用——三處必須一致，否則會出現
+「判定要問、又判定問了沒用」。`confusable()` 比對的是 tight 或 loose 拼音鍵的交集。這條把合成測資的
 `silent_wrong` 從 1.3% 壓到 0。
 
 <a id="scoring"></a>
