@@ -312,6 +312,8 @@ class Person:
     given_variants: list[list[str]] = field(default_factory=list)   # 名的拼音變體
     given_fuzzy: list[list[str]] = field(default_factory=list)
     alias_keys: set[str] = field(default_factory=set)               # 小名／英文名的同音鍵
+    title_key: str = ""             # 正規化後的職稱（比對用）
+    alias_norms: list[str] = field(default_factory=list)   # aliases 的正規化形式，與 aliases 同序
 
 
 @dataclass
@@ -343,6 +345,9 @@ def build_person(p: Person) -> Person:
     p.sur_fuzzy = [[fuzzy_syllable(s) for s in v] for v in p.sur_variants]
     p.given_variants = pinyin_variants(given) if given else []
     p.given_fuzzy = [[fuzzy_syllable(s) for s in v] for v in p.given_variants]
+    p.title_key = normalize(p.title) if p.title else ""
+    # `.lower()` 不可省：normalize() 只折 ASCII 大小寫，非 ASCII 大寫別名（É、Á…）靠它
+    p.alias_norms = [normalize(a).lower() for a in p.aliases]
     p.alias_keys = set()
     for alias in p.aliases:
         p.alias_keys |= name_match_keys(alias)
@@ -352,15 +357,16 @@ def build_person(p: Person) -> Person:
 # --------------------------------------------------------------------------- #
 # 比對
 # --------------------------------------------------------------------------- #
-def query_features(query: str) -> tuple[list[list[str]], list[str]]:
+def query_features(query: str) -> tuple[list[list[str]], list[list[str]], list[str]]:
     """查詢的拼音特徵只算一次（原本每個候選人重算一次，是最大的效能浪費）。
 
-    回傳 (破音字變體, 聲母序列)。姓名分開計分之後，整串的模糊音版本不再需要，
-    模糊音改在 `_part_sim()` 內對「姓」「名」各自計算。
+    回傳 (破音字變體, 模糊音變體, 聲母序列)。模糊音在 `_part_sim()` 內對「姓」「名」
+    各自計算，這裡先算好整串的版本讓每個候選共用。
     """
     variants = pinyin_variants(query)
+    fuzzy = [[fuzzy_syllable(s) for s in v] for v in variants]
     initials = [initials_of(v) for v in variants]
-    return variants, initials
+    return variants, fuzzy, initials
 
 
 # 六項加權：改權重只改這裡，name_score() 與 trace 的拆解都吃同一份
@@ -410,13 +416,15 @@ class ScoreParts:
 
 def _part_sim(
     q_syls: list[str],
+    q_fuzzy: list[str],
     tight_variants: list[list[str]],
     fuzzy_variants: list[list[str]],
 ) -> float:
     """一段（姓或名）的拼音吻合度：tight 與模糊音兩層取較高者。
 
     模糊音層乘 0.9：只在「合併後明顯更接近」時才勝出（林/凌、陳/程），
-    否則真同音的 tight 應該主導。
+    否則真同音的 tight 應該主導。`q_fuzzy` 是同一個破音字組合的模糊音版本，
+    由 `query_features()` 一次算好（與 `q_syls` 取自同一組變體）。
     """
     if not q_syls or not tight_variants:
         return 0.0
@@ -425,12 +433,30 @@ def _part_sim(
         (0.6 * fuzz.ratio(qs, " ".join(v)) + 0.4 * fuzz.partial_ratio(qs, " ".join(v))) / 100.0
         for v in tight_variants
     )
-    qf = " ".join(fuzzy_syllable(s) for s in q_syls)
+    if not fuzzy_variants:
+        return best_t
+    qf = " ".join(q_fuzzy)
     best_f = max(
         (0.6 * fuzz.ratio(qf, " ".join(v)) + 0.4 * fuzz.partial_ratio(qf, " ".join(v))) / 100.0
         for v in fuzzy_variants
-    ) if fuzzy_variants else 0.0
+    )
     return max(best_t, 0.9 * best_f)
+
+
+def _alias_hit(p: Person, q: str, raw: str | None) -> str | None:
+    """命中的 alias 原文；取**第一筆**命中。
+
+    舊碼逐 alias 迴圈：第一次命中就把 score 拉到 0.95，之後 `if score < 0.95` 不再成立，
+    所以 `part.override` 實際保留的是第一筆——這裡必須同序回傳。
+
+    `raw` 是剝贅詞前的整句（見 `score_breakdown` 的說明），避免「王伯伯」被剝成「王」後對不到 alias。
+    """
+    haystack = (q if raw is None else q + "\x00" + raw).lower()
+    for alias, a in zip(p.aliases, p.alias_norms):
+        # 反向包含要求 q 至少 2 字，否則單姓會被 alias「王伯伯」反向命中
+        if a and (a in haystack or (len(q) >= 2 and q.lower() in a)):
+            return alias
+    return None
 
 
 def score_breakdown(
@@ -447,13 +473,23 @@ def score_breakdown(
     if not query:
         return ScoreParts()
     q = query
-    q_variants, q_init = features or query_features(q)
+    q_variants, q_fuzzy, q_init = features or query_features(q)
+
+    # 這幾項與破音字變體無關（查詢端不變量或每次都相同）：每個候選算一次就好
+    char = fuzz.ratio(q, p.name_key) / 100.0
+    char_partial = fuzz.partial_ratio(q, p.name_key) / 100.0
+    # 字數吻合度：2 字名 vs 3 字查詢 = 2/3；同字數 = 1.0。
+    # 只給「字有對上」的候選：實測亂句「我要問發票的事」→ q='發票事' 與 范曉琪
+    # 字數剛好相同（3 vs 3）且拼音序相似（tight 0.75），若無條件給 0.14 的字數分，
+    # 一個漢字都沒對上也會被推過 MIN_SCORE 0.45，變成「亂句抓到人」。
+    # char_partial == 0 → 視為沒有名字證據，字數分不計。
+    len_q, len_n = len(q), len(p.name_key)
+    length_sim = min(len_q, len_n) / max(len_q, len_n) if char_partial > 0 and len_q and len_n else 0.0
+    alias = _alias_hit(p, q, raw)
 
     best: ScoreParts | None = None
     for i, qv in enumerate(q_variants):
-        char = fuzz.ratio(q, p.name_key) / 100.0
-        char_partial = fuzz.partial_ratio(q, p.name_key) / 100.0
-
+        qv_f = q_fuzzy[i]       # 同一個破音字組合的模糊音版本（`query_features` 保證同序同長）
         # 姓與名分開算拼音吻合：姓的音節數由名冊決定（複姓 2 個音節）。
         # 兩種對齊都算：
         #   A. 查詢前 k 個音節＝姓（正常情況）
@@ -461,9 +497,10 @@ def score_breakdown(
         # 名的部分取兩者較高者；姓只有 A 有意義。
         k_sur = len(p.sur_variants[0]) if p.sur_variants else 0
         q_sur = qv[:k_sur] if k_sur else []
-        sur = _part_sim(q_sur, p.sur_variants, p.sur_fuzzy)
-        given_a = _part_sim(qv[k_sur:] if k_sur else list(qv), p.given_variants, p.given_fuzzy)
-        given_b = _part_sim(list(qv), p.given_variants, p.given_fuzzy)
+        q_sur_fuzzy = qv_f[:k_sur] if k_sur else []
+        sur = _part_sim(q_sur, q_sur_fuzzy, p.sur_variants, p.sur_fuzzy)
+        given_a = _part_sim(qv[k_sur:], qv_f[k_sur:], p.given_variants, p.given_fuzzy)
+        given_b = _part_sim(list(qv), list(qv_f), p.given_variants, p.given_fuzzy)
         given = max(given_a, given_b)
 
         # 完全沒有漢字重疊時，拼音只給半權重（見 PINYIN_EVIDENCE_NO_CHAR）
@@ -472,16 +509,6 @@ def score_breakdown(
             given *= PINYIN_EVIDENCE_NO_CHAR
 
         ini = max((fuzz.ratio(qi, ni) / 100.0 for qi in q_init for ni in p.initials), default=0.0)
-
-        # 字數吻合度：2 字名 vs 3 字查詢 = 2/3；同字數 = 1.0。
-        # 只給「字有對上」的候選：實測亂句「我要問發票的事」→ q='發票事' 與 范曉琪
-        # 字數剛好相同（3 vs 3）且拼音序相似（tight 0.75），若無條件給 0.14 的字數分，
-        # 一個漢字都沒對上也會被推過 MIN_SCORE 0.45，變成「亂句抓到人」。
-        # char_partial == 0 → 視為沒有名字證據，字數分不計。
-        len_q, len_n = len(q), len(p.name_key)
-        length_sim = 0.0
-        if char_partial > 0 and len_q and len_n:
-            length_sim = min(len_q, len_n) / max(len_q, len_n)
 
         part = ScoreParts(char, char_partial, sur, given, ini, length_sim, variant=i)
         weighted = sum(getattr(part, k) * w for k, w in WEIGHTS.items())
@@ -508,29 +535,21 @@ def score_breakdown(
                 part.override = f"name-prefix→{0.55 + 0.4 * ratio:.3f}"
             score = max(score, 0.55 + 0.4 * ratio)
 
-        # 英文/別名（也看未剝詞的整句，見 raw 的說明；反向包含仍以剝詞後的 q 判斷）
-        haystack = (q if raw is None else q + "\x00" + raw).lower()
-        alias_hit = False
-        for alias in p.aliases:
-            a = normalize(alias).lower()
-            # 反向包含（q 是 alias 的子字串）要求 q 至少 2 字：否則「王先生」會因為
-            # alias「王伯伯」而以 q='王' 反向命中，單姓就被誤認成指名道姓。
-            if a and (a in haystack or (len(q) >= 2 and q.lower() in a)):
-                if score < 0.95:
-                    part.override = f"alias:{alias}→0.95"
-                score = max(score, 0.95)
-                alias_hit = True
+        # 英文/別名（比對見 `_alias_hit`：也看未剝詞的整句；反向包含仍以剝詞後的 q 判斷）
+        if alias is not None:
+            if score < 0.95:
+                part.override = f"alias:{alias}→0.95"
+            score = max(score, 0.95)
 
         # 單字查詢（只說姓）本質上不可能唯一 → 壓分，交給澄清流程。
         # 但 alias 命中是「指名道姓」等級的證據（例如 alias 就登記「王伯伯」），不受 cap 限制。
-        if alias_hit:
-            pass
-        elif len(q) <= 1 and score > 0.62:
-            score = 0.62
-            part.cap = "len==1→cap 0.62"
-        elif len(q) == 2 and len(p.name_key) >= 3 and score > 0.88:
-            score = 0.88
-            part.cap = "len==2→cap 0.88"
+        if alias is None:
+            if len_q <= 1 and score > 0.62:
+                score = 0.62
+                part.cap = "len==1→cap 0.62"
+            elif len_q == 2 and len_n >= 3 and score > 0.88:
+                score = 0.88
+                part.cap = "len==2→cap 0.88"
 
         part.final = round(score, 4)
         if best is None or part.final > best.final:
@@ -598,7 +617,7 @@ def dept_match(query: str, departments: list[Department]) -> tuple[Department | 
 
 
 def title_match(query: str, p: Person) -> bool:
-    return bool(p.title) and normalize(p.title) in query
+    return bool(p.title_key) and p.title_key in query
 
 
 def is_given_name_query(q: str, p: Person) -> bool:
