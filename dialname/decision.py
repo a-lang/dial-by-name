@@ -60,7 +60,6 @@ CLIP_DIR = "sounds/zh"
 CLIP_HASH_ALGO = "sha1"
 CLIP_HASH_FIELDS = ("pid", "name", "dept")   # 分隔符 '|'，UTF-8，截前 8 個 hex
 CLIP_HASH_LEN = 8
-CLIP_MANIFEST_NAME = "manifest.json"
 
 
 def clip_hash(p: Person) -> str:

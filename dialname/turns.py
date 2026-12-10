@@ -105,7 +105,6 @@ class TurnSession:
     side_wav: Path
     record_wav: Path | None
     opened: float
-    state: str = "created"          # created → streaming → committed → closed
     stub: bool = False
     frames: int = 0
     partials: int = 0
@@ -229,7 +228,6 @@ class TurnManager:
                 except OSError as exc:
                     # 隱私清理失敗要留痕，但不讓通話卡住
                     log.warning("清理 wav 失敗：%s（%s）", path, exc)
-        session.state = "closed"
         session.final.set()
 
     def _elapsed_ms(self, session: TurnSession) -> int:
@@ -266,7 +264,6 @@ class TurnManager:
             rt = self._connect()
             rt.open()
             session.open_ms = self._elapsed_ms(session)
-            session.state = "streaming"
             tail = WavTailer(session.side_wav)
             while not session.result_seen.is_set() and not session.closed.is_set():
                 if self._pump(session, tail, rt) == 0:
@@ -280,7 +277,6 @@ class TurnManager:
                        and time.monotonic() < deadline):
                     self._consume(session, rt.poll(self.poll_interval))
                 self._consume(session, rt.poll(0.0))
-                session.state = "committed"
         except RealtimeAuthError as exc:
             session.error = "auth"
             session.detail = str(exc)
@@ -298,5 +294,4 @@ class TurnManager:
                 tail.close()
             if rt is not None:
                 rt.close()
-            session.state = "closed"
             session.final.set()

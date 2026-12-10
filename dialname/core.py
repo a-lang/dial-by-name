@@ -828,11 +828,6 @@ def _search(
     return scored[:top_k], dept, q_name
 
 
-def search(utterance: str, people: list[Person], departments: list[Department], top_k: int = 20):
-    """便利函式（每次呼叫都重建索引，只建議用在小目錄或測試）。"""
-    return Directory(people, departments).search(utterance, top_k)
-
-
 # --------------------------------------------------------------------------- #
 # 索引：先用「首音節桶」把候選池縮小，再逐筆打分
 # --------------------------------------------------------------------------- #
