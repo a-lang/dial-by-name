@@ -635,6 +635,7 @@ MIN_SCORE = 0.45   # 低於此分數一律當作「沒有可信候選」
 ALIAS_MATCH_SCORE = 0.95   # alias（小名／英文名）命中＝指名道姓，直接給這個分數
 HOMOPHONE_FLOOR = 0.70   # 第二名要到此分數，才把「同音兄弟」當成風險（唯一入口）
 CONFIDENT_SCORE = 0.92   # 第一名要到此分數才可能跳過澄清
+SWEEP_BELOW = 0.75   # 桶路徑 top 低於此分數時再全掃一次（首音節桶只加速有信心的大多數）
 
 # 部門／職稱當「強訊號」時的加減分（唯一入口；消融實驗靠改這裡）
 DEPT_BONUS = 0.10        # 候選與來電者所說的部門相同
@@ -875,35 +876,55 @@ class Directory:
             return self.people
         return [self._by_pid[i] for i in ids]
 
-    def search_meta(
-        self, utterance: str, top_k: int = 20
-    ) -> tuple[list[Candidate], Department | None, str, dict]:
-        """`search()` 加上分支資訊：`{"alias": bool, "given_like": bool}`。
+    def _search_passes(self, utterance: str, top_k: int, *, explain: bool) -> tuple[dict, dict | None]:
+        """桶掃一次；低信心或無候選時再全掃一次。回傳 (桶結果, 全掃結果｜None)。
 
-        `alias`＝這次是 alias 命中（候選都帶 `alias` 標記）；
-        `given_like`＝無姓氏、查無 alias，但發音像名冊裡某人的名 → 決策層轉總機。
+        每個結果是 {"cands", "dept", "q", "meta", "explain"}；`explain` 為 False 時最後一項是 None。
         """
-        meta: dict = {"alias": False, "given_like": False}
         kwargs = dict(
             alias_pids=self._alias_pids,
             surname_firsts=self.surname_firsts,
             given_keys=self._given_keys,
         )
-        cands, dept, q = _search(
-            utterance, self.people, self.departments, top_k,
-            pool=self._pool, meta=meta, **kwargs,
-        )
+
+        def run(pool=None) -> dict:
+            meta: dict = {"alias": False, "given_like": False}
+            ex: dict | None = {} if explain else None
+            cands, dept, q = _search(
+                utterance, self.people, self.departments, top_k,
+                pool=pool, _explain=ex, meta=meta, **kwargs,
+            )
+            return {"cands": cands, "dept": dept, "q": q, "meta": meta, "explain": ex}
+
+        bucket = run(self._pool)
         # 信心不足時補一次全掃：桶只用來加速「有信心」的多數情況，不能讓它造成漏人。
         # alias 分支是權威判定，不做補掃（否則會把「梅林」撿回林志明）。
-        if not meta["alias"] and (not cands or cands[0].score < 0.75):
-            full_meta: dict = {"alias": False, "given_like": False}
-            full, dept2, q2 = _search(
-                utterance, self.people, self.departments, top_k,
-                meta=full_meta, **kwargs,
-            )
-            if not cands or (full and full[0].score > cands[0].score):
-                return full, dept2, q2, full_meta
-        return cands, dept, q, meta
+        if not bucket["meta"]["alias"] and (
+            not bucket["cands"] or bucket["cands"][0].score < SWEEP_BELOW
+        ):
+            return bucket, run()
+        return bucket, None
+
+    @staticmethod
+    def _prefer(bucket: dict, full: dict | None) -> dict:
+        """全掃只在「桶路徑無候選」或「全掃 top 更高」時取代桶結果。"""
+        if full is None:
+            return bucket
+        if not bucket["cands"]:
+            return full
+        if full["cands"] and full["cands"][0].score > bucket["cands"][0].score:
+            return full
+        return bucket
+
+    def search_meta(self, utterance: str, top_k: int = 20) -> tuple[list[Candidate], Department | None, str, dict]:
+        """`search()` 加上分支資訊：`{"alias": bool, "given_like": bool}`。
+
+        `alias`＝這次是 alias 命中（候選都帶 `alias` 標記）；
+        `given_like`＝無姓氏、查無 alias，但發音像名冊裡某人的名 → 決策層轉總機。
+        """
+        bucket, full = self._search_passes(utterance, top_k, explain=False)
+        chosen = self._prefer(bucket, full)
+        return chosen["cands"], chosen["dept"], chosen["q"], chosen["meta"]
 
     def search(self, utterance: str, top_k: int = 20) -> tuple[list[Candidate], Department | None, str]:
         cands, dept, q, _meta = self.search_meta(utterance, top_k)
@@ -915,39 +936,18 @@ class Directory:
         刻意重用同一組 `_search` / `score_breakdown`，不另外實作評分，
         否則 trace 印出來的數字會跟正式流程漂移。
         """
-        bucket: dict = {}
-        meta: dict = {"alias": False, "given_like": False}
-        kwargs = dict(
-            alias_pids=self._alias_pids,
-            surname_firsts=self.surname_firsts,
-            given_keys=self._given_keys,
-        )
-        cands, dept, q = _search(
-            utterance, self.people, self.departments, top_k,
-            pool=self._pool, _explain=bucket, meta=meta, **kwargs,
-        )
-        out = {
+        bucket, full = self._search_passes(utterance, top_k, explain=True)
+        chosen = self._prefer(bucket, full)
+        return {
             "utterance": utterance,
-            "chosen": "bucket",
-            "cands": cands,
-            "dept": dept,
-            "q_name": q,
-            "bucket": bucket,
-            "meta": meta,
-            "full": None,
+            "chosen": "bucket" if chosen is bucket else "full",
+            "cands": chosen["cands"],
+            "dept": chosen["dept"],
+            "q_name": chosen["q"],
+            "bucket": bucket["explain"],
+            "meta": chosen["meta"],
+            "full": None if full is None else full["explain"],
         }
-        # 與 search() 相同的補掃條件（alias 分支不做補掃）
-        if not meta["alias"] and (not cands or cands[0].score < 0.75):
-            full: dict = {}
-            f_meta: dict = {"alias": False, "given_like": False}
-            f_cands, f_dept, f_q = _search(
-                utterance, self.people, self.departments, top_k,
-                _explain=full, meta=f_meta, **kwargs,
-            )
-            out["full"] = full
-            if not cands or (f_cands and f_cands[0].score > cands[0].score):
-                out.update(chosen="full", cands=f_cands, dept=f_dept, q_name=f_q, meta=f_meta)
-        return out
 
 
 # --------------------------------------------------------------------------- #
