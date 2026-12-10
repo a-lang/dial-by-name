@@ -3,8 +3,9 @@
 本檔從 `git clone` 走到第一通電話：先期條件、部署樹、`.env`、音檔、dialplan、啟動與更新。開始前需要 FreePBX 22+、可 SSH 的 `asterisk` 帳號，以及 19 支提示音（repo 不含音檔）。
 
 全程在**部署主機**上、cwd 一律部署樹；每一步的產物就是後續步驟引用的路徑。
-本檔預設以 `asterisk` 帳號執行（`ssh asterisk@<pbx>`）：`/var/lib/asterisk`、`/etc/asterisk`
-本為 asterisk 所有，不需要 sudo。決策層沒綠的版本不要接電話；開發端回歸見 [`CONTRIBUTING.md`](../CONTRIBUTING.md)。
+本檔預設以 `asterisk` 帳號執行（`ssh asterisk@<pbx>`）：`/opt` 底下的部署目錄由 root 建一次，
+其餘（音檔目錄 `/var/lib/asterisk/sounds`、`/etc/asterisk`）本為 asterisk 所有。
+決策層沒綠的版本不要接電話；開發端回歸見 [`CONTRIBUTING.md`](../CONTRIBUTING.md)。
 
 <a id="prereq"></a>
 ## 先期條件
@@ -26,12 +27,21 @@
 <a id="account"></a>
 ## 部署目錄與服務帳號
 
-**目錄：建議 `/var/lib/asterisk/dial-by-name`**——兩場真機實撥走的就是這條路徑。可以換，但三條要同時成立：
+**目錄：`/opt/dial-by-name`**。**不要**放在 `/var/lib/asterisk` 底下：那是 FreePBX web 帳號
+（`asterisk`）的家目錄，開機時 `freepbx.service` → `fwconsole start` → `fwconsole chown`
+會對它**遞迴重設權限**——目錄 0755、**檔案 0644**（實作見
+`/var/www/html/admin/libraries/Console/Chown.class.php`：`$home = $web['dir']` 以 `rdir` 套
+`stripExecute()`，即 `mode & ~0111`）。放進去的程式碼樹每次重開機就被拔掉 exec bit：
+`scripts/agi.sh` 不能執行、`.venv/bin/` 的 entry point 失效，`git pull` 還會因為整批
+mode-only 變更而被拒絕合併。
+
+`/opt/dial-by-name` 可以換，但四條要同時成立：
 
 1. 服務帳號對部署樹**可讀可執行**（`.venv/bin/python`、`dialname/`、`data/`、`scripts/`），
    對 `out/` 與 `recordings/` **可寫**；
 2. 不在 Asterisk／FreePBX 自管路徑（`sounds/`、`moh/`）底下——那兩棵 FreePBX 會重寫；
-3. `DBN_SOUND`／`DBN_OPERATOR` 等 dialplan 變數的地點對得上。
+3. 不在 `/var/lib/asterisk`（web 帳號家目錄）底下——理由見上一段；
+4. `DBN_SOUND`／`DBN_OPERATOR`／`DBN_WAV` 等 dialplan 變數的地點對得上。
 
 **帳號：建議 `asterisk`**。與 Asterisk 同帳號寫檔＝`recordings/` 零權限工程
 （`Record()`／`MixMonitor()` 落的 wav，AGI 與 sweeper 直接可讀可刪），DB 走 `/etc/freepbx.conf` 也免設定。
@@ -49,8 +59,9 @@
 ### 1. 部署樹：`git clone`
 
 ```bash
-git clone <repo-url> /var/lib/asterisk/dial-by-name
-cd /var/lib/asterisk/dial-by-name
+sudo mkdir -p /opt/dial-by-name && sudo chown asterisk:asterisk /opt/dial-by-name   # 只需 root 這一次
+git clone <repo-url> /opt/dial-by-name
+cd /opt/dial-by-name
 git checkout <tag-or-commit>   # 選用：鎖版本，部署可重現
 ```
 
@@ -61,7 +72,7 @@ git checkout <tag-or-commit>   # 選用：鎖版本，部署可重現
 ### 2. 依賴：`uv sync`
 
 ```bash
-cd /var/lib/asterisk/dial-by-name
+cd /opt/dial-by-name
 uv sync     # 產部署樹的 .venv/（依 pyproject.toml + uv.lock；不入版控）
 ```
 
@@ -73,7 +84,7 @@ uv sync     # 產部署樹的 .venv/（依 pyproject.toml + uv.lock；不入版�
 ### 3. 執行目錄與權限
 
 ```bash
-cd /var/lib/asterisk/dial-by-name
+cd /opt/dial-by-name
 mkdir -p recordings out/calls
 chmod -R 0770 recordings out
 touch recordings/.probe out/calls/.probe
@@ -91,7 +102,7 @@ rm recordings/.probe out/calls/.probe
 ### 4. `.env`
 
 ```bash
-cd /var/lib/asterisk/dial-by-name
+cd /opt/dial-by-name
 tee .env >/dev/null <<'EOF'
 ELEVENLABS_API_KEY=
 AGI_PBX_DB=1
@@ -116,7 +127,7 @@ chmod 600 .env
 ### 5. `data/aliases.json`（userman 名冊的別名 sidecar）
 
 ```bash
-cd /var/lib/asterisk/dial-by-name
+cd /opt/dial-by-name
 cp data/aliases.example.json data/aliases.json
 chmod 600 data/aliases.json
 ```
@@ -145,7 +156,7 @@ scp <你的音檔目錄>/*.wav asterisk@<pbx>:/var/lib/asterisk/sounds/dbn/zh/
 驗收：`check_sounds.py` 印 `OK: 19 個音檔齊全且格式正確`；
 `ls /var/lib/asterisk/sounds/dbn/zh/*.wav | wc -l` 回 `19`。
 
-repo 刻意不含音檔：真人錄音／TTS 資產的再散布條件另計。**`dbn/` 這層必須與 dialplan 的
+**`dbn/` 這層必須與 dialplan 的
 `DBN_SOUND` 逐字一致**：少一層＝`Playback` 全無聲、且沒有明顯報錯。
 
 <a id="dialplan"></a>
@@ -165,7 +176,7 @@ asterisk -rx 'dialplan reload'
 ### 8. 啟動 FastAGI＋金絲雀
 
 ```bash
-cd /var/lib/asterisk/dial-by-name
+cd /opt/dial-by-name
 scripts/agi.sh start
 tail -n 5 out/agi.log
 ```
@@ -184,7 +195,7 @@ tail -n 5 out/agi.log
 ### 10. 更新既有部署
 
 ```bash
-cd /var/lib/asterisk/dial-by-name
+cd /opt/dial-by-name
 git pull
 scripts/agi.sh restart    # 改過程式碼／依賴／.env
 scripts/agi.sh reload     # 只改名冊（userman／aliases.json）
