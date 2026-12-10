@@ -676,7 +676,6 @@ def _search(
     departments: list[Department],
     top_k: int = 20,
     pool=None,
-    _fallback: bool = True,
     _explain: dict | None = None,
     alias_pids: dict[str, set[str]] | None = None,
     surname_firsts: set[str] | None = None,
@@ -706,7 +705,7 @@ def _search(
         _explain.update(
             normalized=q, noise_removed=noise_log or [], cleaned=q_clean,
             dept=dept.name if dept else None, dept_residual=q_name,
-            pool="bucket" if pool is not None else "full", rows=[], fallback=False,
+            pool="bucket" if pool is not None else "full", rows=[],
             pool_size=0, dept_scoped=False,
         )
 
@@ -801,19 +800,12 @@ def _search(
 
     scored.sort(key=lambda c: (-c.score, c.person.pid))
     # 發音完全不像的同字數姓名不是同一個人（王大明≠王小明）；清掉之後若全滅，
-    # 下面的 fallback 會再全掃一次，兩條路徑都經過同一道濾網。
+    # 呼叫端 `Directory._search_passes()` 會再全掃一次，兩條路徑都經過同一道濾網。
     # alias 命中的候選不受這道規則約束：小名本來就不會跟本名發音相近。
     scored = [
         c for c in scored
         if "alias" in c.reasons or not _incompatible_name(q_name, c.person)
     ]
-    # alias 分支是權威判定，不可以被「全掃」覆蓋掉（否則梅林又會被林志明撿回去）
-    if not scored and _fallback and pool is not None and alias_pool is None:
-        # 桶/部門縮小後全滅 → 只回退一次全掃（用旗標，不要用物件 identity 判斷，
-        # 否則 scoped 每次都是新 list，會無限遞迴）
-        if _explain is not None:
-            _explain["fallback"] = True
-        return _search(utterance, people, departments, top_k, _fallback=False, _explain=_explain)
     return scored[:top_k], dept, q_name
 
 
