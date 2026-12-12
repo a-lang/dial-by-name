@@ -17,6 +17,8 @@
 #   AGI_DIRECTORY     名冊 JSON，預設 data/people.json（AGI_PBX_DB=0 時）
 #   AGI_ALIASES       aliases.json，預設 data/aliases.json（userman 模式）
 #   AGI_DEPARTMENTS   部門定義，預設 data/departments.json（userman 模式）
+#   AGI_STT_PROVIDER  elevenlabs-realtime（預設）／elevenlabs-batch／openrouter
+#   AGI_STT_MODEL     批次 STT 模型（僅批次 provider；配 realtime 會被 agi_server 拒絕）
 # 其餘參數會原樣傳給 agi_server.py（例：scripts/agi.sh start --listen 127.0.0.1:4573）
 
 set -euo pipefail
@@ -48,6 +50,8 @@ PBX_DB="${AGI_PBX_DB:-}"
 SOURCE_DIRECTORY="${AGI_SOURCE_DIRECTORY:-}"
 ALIASES="${AGI_ALIASES:-data/aliases.json}"
 DEPARTMENTS="${AGI_DEPARTMENTS:-data/departments.json}"
+STT_PROVIDER="${AGI_STT_PROVIDER:-}"
+STT_MODEL="${AGI_STT_MODEL:-}"
 PORT="${LISTEN##*:}"
 
 usage() {
@@ -68,9 +72,14 @@ server_args() {
   else
     mode_args=(--directory "$DIRECTORY")
   fi
+  # 空值不傳 → agi_server 的預設（elevenlabs-realtime、各 adapter 自己的模型）不變
+  local -a stt_args=()
+  [[ -n "$STT_PROVIDER" ]] && stt_args+=(--stt-provider "$STT_PROVIDER")
+  [[ -n "$STT_MODEL" ]] && stt_args+=(--stt-model "$STT_MODEL")
   printf '%s\n' "$VENV_PY" agi_server.py \
     --listen "$LISTEN" \
     "${mode_args[@]}" \
+    "${stt_args[@]}" \
     --logs "$LOGS" \
     --health "$HEALTH_FILE" \
     "$@"

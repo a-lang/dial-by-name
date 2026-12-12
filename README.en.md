@@ -18,7 +18,7 @@ A Chinese-language "say a name / department → extension" layer for [FreePBX](h
 | Speaking a Chinese name / department → extension on FreePBX | ✅ That's exactly this |
 | Works right after cloning | ❌ Reference implementation; you must wire userman / dialplan / the 19 sound files yourself |
 | English names, multiple languages | ❌ Chinese only for now |
-| Fully off-device voice | ⚠️ Only speech-to-text (STT) goes to ElevenLabs; decisions are 100% local |
+| Fully off-device voice | ⚠️ Only speech-to-text (STT) goes off-device (ElevenLabs; `.env` can switch to OpenRouter); decisions are 100% local |
 | High concurrency | ❌ Concurrency gate 4, session TTL 20 s |
 
 ## Call flow
@@ -26,7 +26,7 @@ A Chinese-language "say a name / department → extension" layer for [FreePBX](h
 ```
 1. dialplan plays welcome, Record() captures audio; AGI start registers the session and returns immediately
 2. dialplan plays processing, AGI result receives the WAV tail
-3. AGI sends the WAV to ElevenLabs Realtime STT → transcript (the only outbound hop)
+3. AGI sends the WAV to STT → transcript (the only outbound hop; ElevenLabs Realtime, or a batch provider via `.env`)
 4. core normalizes, converts to pinyin and fuzzy sounds locally → narrows candidates (top-k, default 20; milliseconds)
 5. decide() returns route / route_dept / ask / hangup
 6. dialplan routes on DBN_*, plays the next prompt, or sends to the operator
@@ -83,7 +83,8 @@ chmod 600 .env
 ```
 
 Fill `ELEVENLABS_API_KEY` with an editor, never on the command line; the full template with the
-`DBN_MYSQL_*` keys is in [`deploy.md#env`](docs/deploy.md#env).
+`DBN_MYSQL_*` keys and the STT provider switch (`AGI_STT_PROVIDER`) is in
+[`deploy.md#env`](docs/deploy.md#env).
 Expect: `ls -l .env` shows mode `-rw-------`.
 
 **5. Install the 19 prompt sounds** (~5 min)
@@ -123,8 +124,9 @@ In userman mode, `data/aliases.json`, pasting the dialplan and a smoke-test call
 |---|---|
 | FreePBX / Asterisk 22+ | Paste the dialplan into `extensions_custom.conf`; the roster comes from FreePBX userman |
 | `uv` + Python 3.11 | The deployment tree's `.venv` is created by `uv sync` |
-| Outbound 443 (WSS to `api.elevenlabs.io`) | The only external dependency; if it can't connect, every call goes `fallback` → operator (not hangup) |
+| Outbound 443 (WSS to `api.elevenlabs.io`; OpenRouter mode uses HTTPS to `openrouter.ai`) | The only external dependency; if it can't connect, every call goes `fallback` → operator (not hangup) |
 | `ELEVENLABS_API_KEY` | Only in the deployment tree's `.env`: mode 600, never committed |
+| `OPENROUTER_API_KEY` | Only when `AGI_STT_PROVIDER=openrouter`; same `.env` rules (mode 600, never committed) |
 | Read-only DB access | `/etc/freepbx.conf` readable, or the four `DBN_MYSQL_*` keys in `.env`; if neither works the server refuses to start |
 | Writable `recordings/` | `Record()` / `MixMonitor()` does not create directories; missing = recording fails |
 

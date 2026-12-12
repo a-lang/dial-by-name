@@ -111,6 +111,9 @@ DBN_MYSQL_HOST=127.0.0.1
 DBN_MYSQL_USER=dbn_ro
 DBN_MYSQL_PASS=
 DBN_MYSQL_DB=asterisk
+OPENROUTER_API_KEY=
+AGI_STT_PROVIDER=
+AGI_STT_MODEL=
 EOF
 chmod 600 .env
 ```
@@ -121,6 +124,13 @@ chmod 600 .env
   拿掉這兩行則退回 `data/people.json` 示範名冊（40 人，僅供離線開發）。
 - `DBN_MYSQL_*` 四鍵全有才用；缺任一 fallback `/etc/freepbx.conf`（需 asterisk 可讀），
   兩邊都不齊或連線失敗 → 拒絕啟動。
+- `AGI_STT_PROVIDER`＝正式通話的 STT：不設或空＝`elevenlabs-realtime`（現行行為）；
+  `elevenlabs-batch`／`openrouter`＝批次模式（`start` 不開 WS、`result` 整檔轉錄，
+  來電者在 processing 播音後多等轉錄時間）。`AGI_STT_MODEL` 僅批次 provider 有意義
+  （預設 `scribe_v2`／`cohere/transcribe-2`）；回滾＝拿掉這兩行重啟。
+- `OPENROUTER_API_KEY` 僅 `AGI_STT_PROVIDER=openrouter` 時必填（缺了拒絕啟動）。
+  OpenRouter 可用模型查詢（免 key）：
+  `curl -fsS https://openrouter.ai/api/v1/audio/transcriptions/models`。
 - 用專用帳號時：`.env` 的 owner 改該帳號，且 `DBN_MYSQL_*` 四鍵**必填**。
 
 <a id="aliases"></a>

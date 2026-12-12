@@ -18,6 +18,9 @@ dialplan 傳入 `wav + attempt + DBN_CANDS`，這裡只回六個通道變數：
 STT 的 401→hangup 語意；生產路徑是兩相協議（`handle_start` → 收音 → `handle_result`），
 `handle_result` 拿到 transcript 後仍走它，search／候選 carry／decide 只有一份實作。
 Realtime 的傳輸層失敗（401、WS 中斷、沉默）在 `handle_result` 就先分流，見該函式。
+
+批次 STT（`--stt-provider elevenlabs-batch|openrouter`）：`start` 只登記 session
+（`stream=False`，不開 WS），`result` 進門才用同一個 `handle_turn` 整檔轉錄＋決策。
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ from typing import Callable, Protocol
 from .core import Candidate, Directory
 from .decision import Decision, decide
 from .stt_client import SttAuthError, SttError, Transcript
+from .stt_realtime import MODEL_ID as REALTIME_MODEL_ID
 from .turns import RESULT_TIMEOUT, TurnManager
 
 CLIP_PREFIX = "sounds/zh/"
@@ -153,11 +157,15 @@ def handle_turn(
     log_dir: str | Path | None = None,
     call_id: str | None = None,
     prev_pids: str | None = None,
+    on_record: Callable[[dict], None] | None = None,
 ) -> dict:
     """回傳 DBN_* 對應的 dict；不碰 channel、不播音、不轉接。
 
     `prev_pids` 是上一輪的 `DBN_CANDS`（`pid:score&…`）。第二輪如果只講部門，
     就靠它把上一輪的候選收斂到那個部門——AGI 本身仍然不讀任何跨輪狀態檔。
+
+    `on_record` 是批次路徑的接縫：逐輪記錄建好後交給呼叫端（在那裡補 `seq`／
+    `stt.provider` 並寫一次），`handle_turn` 自己就不寫檔——同一份 schema，不複製。
     """
     prev = _parse_carry(prev_pids)
     prev_echo = _format_carry(prev)
@@ -270,7 +278,10 @@ def handle_turn(
     if dept_ignored:
         # 這句部門被當成澄清答案（不是轉部門指令），而且和上一輪候選沒有交集
         record["dept_ignored"] = dept_ignored
-    _append_log(log_dir, record)
+    if on_record is not None:
+        on_record(record)
+    else:
+        _append_log(log_dir, record)
     return result
 
 
@@ -295,14 +306,19 @@ def _failure(action: str, reason: str, prev: list[tuple[str, float]]) -> dict:
     })
 
 
-def handle_start(side_wav, call_id, seq, *, manager: TurnManager) -> None:
+def handle_start(side_wav, call_id, seq, *, manager: TurnManager,
+                 stream: bool = True) -> None:
     """回傳 None：**不設任何通道變數**。
 
     dialplan 每輪已預設 `DBN_ACTION=fallback`（docs/dialplan.md:116），所以 start
     成功、閘滿、內部失敗都不該寫變數——分派鏈在 result 之後，start 寫的東西會被覆寫。
     閘滿／失敗由 manager 建 stub session，路徑照登記，讓 result 或 sweeper 清檔。
+
+    `stream=False`（批次 STT）：只登記 session，不開 Realtime WS。
     """
-    manager.start(call_id, seq, side_wav=side_wav)
+    # 預設路徑不傳 `stream`：維持原本的呼叫形狀（現行行為零變更，duck-typed manager 也照收）
+    manager.start(call_id, seq, side_wav=side_wav,
+                  **({} if stream else {"stream": False}))
 
 
 def _stream_log(session) -> dict:
@@ -346,12 +362,19 @@ def handle_result(
     disclose_names: bool = False,
     log_dir: str | Path | None = None,
     timeout: float = RESULT_TIMEOUT,
+    stt: SttLike | None = None,
+    stt_provider: str | None = None,
+    stt_model: str | None = None,
 ) -> dict:
     """取出 transcript → 決策 → 六個 `DBN_*`；同時 close session 並 unlink 登記的兩檔。
 
     失敗對應（docs/plan §5）：見 stub／找無 session／frames＝0／WS 錯誤 → `fallback`；
     無 commit 且全程無 partial（沉默）→ `retry`；無 commit 但曾有 partial → `fallback`。
     決策本身交給 `handle_turn`（同一份 search／carry／decide 邏輯，零複製）。
+
+    批次 STT（`stt` 非 None）：收音期間沒有串流，`result` 進門才整檔轉錄；session 的
+    no-session／stub 分流照舊，成功路徑直接走 `handle_turn`，失敗語意（401→hangup、
+    SttError／OSError→retry、空→retry、未預期→fallback）由它的既有契約提供。
     """
     entered = time.monotonic()
     prev = _parse_carry(prev_pids)
@@ -362,6 +385,7 @@ def handle_result(
 
     session = manager.claim(call_id, seq)
     text = None
+    lang = None
     stt_ms = None
     stt_status = "no-session"
 
@@ -371,6 +395,19 @@ def handle_result(
         stt_status = "stub"
         manager.finish(session)
         result = _failure("fallback", "session-stub", prev)
+    elif stt is not None:
+        # 批次：wav 進門時已完整。**先**轉錄（handle_turn 要讀檔），**再** finish（會 unlink）
+        captured: dict = {}
+        result = handle_turn(
+            wav, attempt_int, stt=stt, directory=directory,
+            disclose_names=disclose_names, log_dir=None, call_id=str(call_id),
+            prev_pids=prev_pids, on_record=captured.update,
+        )
+        stt_status = captured.get("stt_status") or "ok"
+        text = (captured.get("stt") or {}).get("text") or ""
+        lang = (captured.get("stt") or {}).get("lang")
+        stt_ms = (captured.get("stt") or {}).get("ms")
+        manager.finish(session)
     else:
         session.final.wait(timeout)
         stt_ms = int((time.monotonic() - entered) * 1000)
@@ -402,15 +439,20 @@ def handle_result(
     # 登記清單正常就含這檔（manager.finish 已刪）；這一步補「無 session／登記漏掉」的孤兒
     _remove_wav(wav)
 
-    _append_log(log_dir, {
+    if stt is None:
+        provider, model = "elevenlabs-realtime", REALTIME_MODEL_ID
+    else:
+        provider, model = stt_provider, stt_model or getattr(stt, "model", None)
+
+    record = {
         "ts": _now(),
         "call_id": call_id,
         "attempt": attempt_int,
         "seq": seq,
         "wav": str(wav),
         # `stt.ms`＝result 進門到拿到 transcript 的等待（成功標準 #1 的量測點）
-        "stt": {"text": text or "", "lang": None, "ms": stt_ms},
-        "stream": _stream_log(session),
+        "stt": {"text": text or "", "lang": lang, "ms": stt_ms,
+                "provider": provider, "model": model},
         "candidates": [{"pid": pid, "score": score}
                        for pid, score in _parse_carry(result.get("cands"))],
         "decision": {
@@ -420,7 +462,11 @@ def handle_result(
             "speech": result["speech"],
         },
         "stt_status": stt_status,
-    })
+    }
+    if stt is None:
+        # 批次沒有串流；不寫 stream 就不必謊報一個不存在的 WS 狀態
+        record["stream"] = _stream_log(session)
+    _append_log(log_dir, record)
     return result
 
 
@@ -510,17 +556,20 @@ def _required(env: dict[str, str], *names: str) -> list[str]:
     return values
 
 
-def _start_from_env(env: dict[str, str], *, manager: TurnManager) -> None:
+def _start_from_env(env: dict[str, str], *, manager: TurnManager,
+                    stream: bool = True) -> None:
     side_wav, call_id, seq = _required(env, "agi_arg_2", "agi_arg_3", "agi_arg_4")
-    handle_start(side_wav, call_id, seq, manager=manager)
+    handle_start(side_wav, call_id, seq, manager=manager, stream=stream)
 
 
-def make_start_handler(*, manager: TurnManager) -> Callable[[dict[str, str]], None]:
+def make_start_handler(*, manager: TurnManager,
+                       stream: bool = True) -> Callable[[dict[str, str]], None]:
     """`start` 動詞：只登記 session，回 None（不寫任何通道變數）。
 
     參數：`agi_arg_2=side_wav`、`agi_arg_3=call_id`、`agi_arg_4=seq`。
+    `stream=False`＝批次 STT：登記但不開 Realtime WS。
     """
-    return functools.partial(_start_from_env, manager=manager)
+    return functools.partial(_start_from_env, manager=manager, stream=stream)
 
 
 def _result_from_env(
@@ -531,12 +580,16 @@ def _result_from_env(
     disclose_names: bool = False,
     log_dir: str | Path | None = None,
     timeout: float = RESULT_TIMEOUT,
+    stt: SttLike | None = None,
+    stt_provider: str | None = None,
+    stt_model: str | None = None,
 ) -> dict:
     wav, call_id, seq = _required(env, "agi_arg_2", "agi_arg_3", "agi_arg_4")
     return handle_result(
         wav, call_id, seq, env.get("agi_arg_5", "1"), env.get("agi_arg_6", ""),
         manager=manager, directory=directory, disclose_names=disclose_names,
         log_dir=log_dir, timeout=timeout,
+        stt=stt, stt_provider=stt_provider, stt_model=stt_model,
     )
 
 
@@ -547,15 +600,20 @@ def make_result_handler(
     disclose_names: bool = False,
     log_dir: str | Path | None = None,
     timeout: float = RESULT_TIMEOUT,
+    stt: SttLike | None = None,
+    stt_provider: str | None = None,
+    stt_model: str | None = None,
 ) -> Callable[[dict[str, str]], dict]:
     """`result` 動詞：等 transcript → decide → 六個 `DBN_*`。
 
     參數：`agi_arg_2=wav`、`agi_arg_3=call_id`、`agi_arg_4=seq`、
     `agi_arg_5=attempt`、`agi_arg_6=DBN_CANDS`。
+    `stt` 非 None＝批次模式：`result` 進門才整檔轉錄（session 仍由 `start` 登記）。
     """
     return functools.partial(
         _result_from_env, manager=manager, directory=directory,
         disclose_names=disclose_names, log_dir=log_dir, timeout=timeout,
+        stt=stt, stt_provider=stt_provider, stt_model=stt_model,
     )
 
 

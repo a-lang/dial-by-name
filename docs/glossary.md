@@ -227,14 +227,14 @@
 | PID | Process ID | 行程識別碼 | `out/agi.pid` |
 | SIGHUP | Signal Hangup | 掛斷訊號 | 本專案用來原子重載名冊 |
 | SSH | Secure Shell | 安全遠端登入 | 登入 PBX |
-| STT | Speech-to-Text | 語音轉文字 | 本專案唯一的第三方服務（ElevenLabs） |
+| STT | Speech-to-Text | 語音轉文字 | 本專案唯一的第三方服務（ElevenLabs；批次可切 OpenRouter） |
 | TTL | Time To Live | 存活時間 | session 20 秒清理窗口 |
 | TTS | Text-to-Speech | 文字轉語音 | 離線產生提示音；不在通話路徑 |
 | VAD | Voice Activity Detection | 語音活動偵測 | 分辨沉默與有說話 |
 | WAV | Waveform Audio File Format | 波形音訊檔格式 | `Record()` 的錄音；WAV tail 送 STT |
 | WER | Word Error Rate | 詞錯誤率 | 以詞計算的 STT 錯誤率；中文斷詞有歧義 |
 | WS | WebSocket | 全雙工連線 | Realtime STT 傳輸 |
-| WSS | WebSocket Secure | 加密 WebSocket | 對外 443 到 ElevenLabs |
+| WSS | WebSocket Secure | 加密 WebSocket | 對外 443 到 ElevenLabs／OpenRouter |
 
 產品與專有名詞：
 
@@ -243,5 +243,6 @@
 | FreePBX | FreePBX | Asterisk 的網頁管理介面；本專案用它管 userman 名冊 |
 | Asterisk | Asterisk | 電話引擎；dialplan 與 AGI 的執行環境 |
 | ElevenLabs | ElevenLabs | STT 服務供應商（批次 `scribe_v2`；Realtime `scribe_v3_live`） |
+| OpenRouter | OpenRouter | ASR 模型聚合服務；批次 STT 的替代 provider（`AGI_STT_PROVIDER=openrouter`） |
 | userman | User Manager | FreePBX 的使用者目錄；本專案只讀 |
 | FastAGI | FastAGI | AGI 的 TCP 協定實作；`agi_server.py` |

@@ -33,7 +33,13 @@ import threading
 from dataclasses import dataclass, field
 from typing import Callable
 
-from dialname.agi import AgiSession, make_result_handler, make_start_handler, run_session
+from dialname.agi import (
+    AgiSession,
+    SttLike,
+    make_result_handler,
+    make_start_handler,
+    run_session,
+)
 from dialname.core import Directory, load_directory
 from dialname.health import DEFAULT_HEALTH_PATH, SWEEP_INTERVAL, write_heartbeat
 from dialname.pbx_directory import (
@@ -43,9 +49,15 @@ from dialname.pbx_directory import (
     load_from_pbx,
     resolve_db_config,
 )
+from dialname.stt_client import make_stt_client
 from dialname.turns import TurnManager
 
 log = logging.getLogger("dialname.agi")
+
+STT_PROVIDERS = ("elevenlabs-realtime", "elevenlabs-batch", "openrouter")
+# 批次 STT 單次呼叫上限：AGI handler deadline 25 秒、OpenRouter 上游 60 秒，
+# 12 秒讓 `result` 一定在 deadline 前回來（逾時走 handle_turn 的 retry 語意）。
+BATCH_STT_TIMEOUT = 12.0
 
 
 @dataclass(frozen=True)
@@ -128,12 +140,17 @@ class Sweeper(threading.Thread):
         self._halt.set()
 
 
-def make_current(directory: Directory, *, manager: TurnManager, log_dir: str) -> Current:
+def make_current(directory: Directory, *, manager: TurnManager, log_dir: str,
+                 stt: SttLike | None = None, stt_provider: str | None = None,
+                 stt_model: str | None = None) -> Current:
+    """`stt` 非 None＝批次模式：start 只登記、result 才轉錄（client 跨 session 共用）。"""
     return Current(
         directory=directory,
         handlers={
-            "start": make_start_handler(manager=manager),
-            "result": make_result_handler(manager=manager, directory=directory, log_dir=log_dir),
+            "start": make_start_handler(manager=manager, stream=stt is None),
+            "result": make_result_handler(manager=manager, directory=directory, log_dir=log_dir,
+                                          stt=stt, stt_provider=stt_provider,
+                                          stt_model=stt_model),
         },
     )
 
@@ -186,6 +203,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--logs", default="out/calls", help="逐輪 JSONL 目錄")
     ap.add_argument("--health", default=DEFAULT_HEALTH_PATH,
                     help=f"sweeper heartbeat（給 scripts/agi.sh status；預設 {DEFAULT_HEALTH_PATH}）")
+    ap.add_argument("--stt-provider", choices=STT_PROVIDERS, default="elevenlabs-realtime",
+                    help="STT 來源（預設 elevenlabs-realtime＝收音期間開 WS；批次＝result 整檔轉錄）")
+    ap.add_argument("--stt-model",
+                    help="批次 STT 模型（僅 elevenlabs-batch／openrouter；預設各 adapter 自己的）")
     args = ap.parse_args(argv)
 
     if args.pbx_db and not args.source_directory:
@@ -197,12 +218,35 @@ def main(argv: list[str] | None = None) -> int:
     if not args.pbx_db:
         args.directory = args.directory or "data/people.json"
 
+    batch = args.stt_provider != "elevenlabs-realtime"
+    # Realtime 的模型由 stt_realtime 寫死（scribe_v3_live），--stt-model 無處可去。
+    if args.stt_model and not batch:
+        ap.error("--stt-model 僅適用批次 provider（--stt-provider elevenlabs-batch／openrouter）")
+    # 啟動失敗＝拒絕啟動：key 缺了就不要收話，否則每一輪都只能落總機。
+    if args.stt_provider == "elevenlabs-batch" and not os.environ.get("ELEVENLABS_API_KEY"):
+        raise SystemExit("--stt-provider elevenlabs-batch 需要 ELEVENLABS_API_KEY"
+                         "（放 .env 或環境變數）")
+    if args.stt_provider == "openrouter" and not os.environ.get("OPENROUTER_API_KEY"):
+        raise SystemExit("--stt-provider openrouter 需要 OPENROUTER_API_KEY"
+                         "（放 .env 或環境變數）")
+
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     host, _, port = args.listen.rpartition(":")
     if not host:
         ap.error("--listen 需要 host:port")
 
     manager = TurnManager()
+
+    # 批次 client 建一次、跨 session 共用（httpx.Client 可跨執行緒）；reload 只換名冊。
+    stt = None
+    stt_provider = None
+    if batch:
+        stt = make_stt_client(
+            "elevenlabs" if args.stt_provider == "elevenlabs-batch" else "openrouter",
+            model=args.stt_model,
+            timeout=BATCH_STT_TIMEOUT,
+        )
+        stt_provider = args.stt_provider
 
     if args.pbx_db:
         try:
@@ -220,11 +264,15 @@ def main(argv: list[str] | None = None) -> int:
                 departments_path=departments,
                 aliases_path=aliases,
             )
-            return make_current(directory, manager=manager, log_dir=args.logs)
+            return make_current(directory, manager=manager, log_dir=args.logs,
+                                stt=stt, stt_provider=stt_provider,
+                                stt_model=args.stt_model)
     else:
 
         def build() -> Current:
-            return make_current(load_directory(args.directory), manager=manager, log_dir=args.logs)
+            return make_current(load_directory(args.directory), manager=manager,
+                                log_dir=args.logs, stt=stt, stt_provider=stt_provider,
+                                stt_model=args.stt_model)
 
     try:
         current = build()   # 啟動失敗＝拒絕啟動（fail fast）

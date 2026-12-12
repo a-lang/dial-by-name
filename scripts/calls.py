@@ -17,7 +17,8 @@
     uv run scripts/calls.py compare out/calls/test-20261119/20261119.jsonl
     uv run scripts/calls.py truth-out --calls out/calls/test-20261119/20261119.jsonl
     uv run scripts/calls.py stats out/calls/test-20261119/          # stt.ms 分佈與決策統計
-    uv run scripts/calls.py replay out/calls/test-20261119/           # L2，需 ELEVENLABS_API_KEY
+    uv run scripts/calls.py replay out/calls/test-20261119/           # L2，需 provider 的 API key（預設 ELEVENLABS_API_KEY）
+    uv run scripts/calls.py replay out/calls/test-20261119/ --stt-provider openrouter --stt-model cohere/transcribe-2
     uv run scripts/calls.py replay out/calls/test-20261119/ --ab      # 無／有 keyterms 兩輪
 """
 
@@ -48,7 +49,7 @@ from dialname.core import (  # noqa: E402
     normalize,
     strip_noise,
 )
-from dialname.stt_client import SttAuthError, SttClient, SttError  # noqa: E402
+from dialname.stt_client import SttAuthError, SttError, make_stt_client  # noqa: E402
 
 SCRIPT_PATH = ROOT / "data" / "call_script.json"
 DATA_PATH = ROOT / "data" / "people.json"
@@ -953,19 +954,27 @@ def _count_line(label: str, counts: Counter) -> str:
 def stats(log_path: str | Path) -> int:
     """`stt.ms` 分佈、`decision.action`、`stream.status` 異常、`attempt`／`seq` 分佈。
 
-    `stt.ms` 是 result 進門到拿到 transcript 的等待（`agi.py` 的量測點）。只收
-    `stream.status` 為 `ok`／`dropped` 的輪次——WS 沒開（`error`／`stub`／`no-session`）
+    `stt.ms` 是 result 進門到拿到 transcript 的等待（`agi.py` 的量測點）。串流輪次只收
+    `stream.status` 為 `ok`／`dropped` 的——WS 沒開（`error`／`stub`／`no-session`）
     的 0 不是延遲樣本；其餘列為 `skipped=`，搭配下一行的 `stream.status` 看。
+    批次輪次（沒有 `stream` 鍵，`agi.py` 刻意不報不存在的 WS）的 `stt.ms` 全是樣本，
+    另列 per-provider 一行。
     """
     calls = load_log(log_path)
     records = [record for call in calls for record in call.records]
 
     stt_ms: list[int] = []
+    batch_ms: dict[str, list[int]] = {}
     for record in records:
-        ms = (record.get("stt") or {}).get("ms")
-        status = (record.get("stream") or {}).get("status")
-        if isinstance(ms, int) and status in ("ok", "dropped"):
+        stt = record.get("stt") or {}
+        ms = stt.get("ms")
+        if "stream" in record:
+            status = (record["stream"] or {}).get("status")
+            if isinstance(ms, int) and status in ("ok", "dropped"):
+                stt_ms.append(ms)
+        elif isinstance(ms, int):
             stt_ms.append(ms)
+            batch_ms.setdefault(stt.get("provider") or "(missing)", []).append(ms)
     skipped = len(records) - len(stt_ms)
 
     print(f"calls: {len(calls)}  turns: {len(records)}")
@@ -977,8 +986,20 @@ def stats(log_path: str | Path) -> int:
     else:
         print(f"stt.ms: n=0 p50=- p95=- max=- skipped={skipped}")
 
+    for provider in sorted(batch_ms):
+        values = batch_ms[provider]
+        print(
+            f"stt.provider: {provider} n={len(values)}"
+            f" p50={_percentile(values, 50)} p95={_percentile(values, 95)}"
+            f" max={max(values)}"
+        )
+
     action = Counter((r.get("decision") or {}).get("action") or "(missing)" for r in records)
-    status = Counter((r.get("stream") or {}).get("status") or "(missing)" for r in records)
+    # 批次輪次沒有 `stream`，不算 stream 狀態的異常（否則全變 "(missing)"）。
+    status = Counter(
+        (r["stream"] or {}).get("status") or "(missing)"
+        for r in records if "stream" in r
+    )
     attempt = Counter(str(r.get("attempt")) for r in records)
     seq = Counter(str(r.get("seq")) for r in records)
 
@@ -1410,14 +1431,15 @@ def _print_ab(arms: list[dict]) -> None:
         print("  ".join(_pad(c, w) for c, w in zip(row, widths)).rstrip())
 
 
-def _open_stt(factory, terms: list[str]):
+def _open_stt(factory, terms: list[str], provider: str = "elevenlabs", model: str | None = None):
     if factory is not None:
         return factory(terms)
     _load_env_file()
-    client = SttClient(keyterms=terms)
+    client = make_stt_client(provider, model=model, keyterms=terms)
     if not client.api_key:
+        env = "OPENROUTER_API_KEY" if provider == "openrouter" else "ELEVENLABS_API_KEY"
         raise ReplayKeyError(
-            "ELEVENLABS_API_KEY 未設定：請設環境變數或寫進專案根目錄的 .env"
+            f"{env} 未設定：請設環境變數或寫進專案根目錄的 .env"
             "（權限 600、不入版控）。沒有 key 不重播，也不造假逐字稿。"
         )
     return client
@@ -1446,11 +1468,13 @@ def _unrun_row(ci: int, case: dict) -> dict:
 def replay(script: dict, directory, log_path: str | Path, *,
            keyterms: bool = False, ab: bool = False, stt_factory=None,
            pause: float = REPLAY_PAUSE, sleep=time.sleep,
-           out_path: str | Path | None = None) -> int:
+           out_path: str | Path | None = None,
+           provider: str = "elevenlabs", model: str | None = None) -> int:
     """L2：場次 wav 重跑 STT → 決策 → 對照劇本 expect。
 
     `stt_factory` 讓測試注入假 STT（參數是該輪的 keyterms 清單）；
-    不注入時建 `SttClient`，缺 key 直接 `ReplayKeyError`（不燒錢、不造假）。
+    不注入時依 `provider`／`model` 建 client，缺對應 key 直接 `ReplayKeyError`
+    （不燒錢、不造假）。
     """
     calls = load_log(log_path)
     pairs, claimed = align_calls(script, calls, directory)
@@ -1464,7 +1488,7 @@ def replay(script: dict, directory, log_path: str | Path, *,
     else:
         arms = [("baseline", [])]
     # 先把所有 client 建好：--ab 時 B 的 key 問題不該等 A 跑完 18 次 API 才發現。
-    clients = [(title, t, _open_stt(stt_factory, t)) for title, t in arms]
+    clients = [(title, t, _open_stt(stt_factory, t, provider, model)) for title, t in arms]
 
     auto_pairs = [
         (ci, script["calls"][ci - 1], calls[li])
@@ -1561,9 +1585,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_stats.add_argument("log", help="AGI 日誌 .jsonl 或場次目錄（依檔名排序合併）")
     p_replay = sub.add_parser(
-        "replay", help="L2：場次 wav 重跑 STT → 決策；需 ELEVENLABS_API_KEY"
+        "replay", help="L2：場次 wav 重跑 STT → 決策；需 provider 的 API key（預設 ELEVENLABS_API_KEY）"
     )
     p_replay.add_argument("log", help="AGI 日誌 .jsonl 或場次目錄")
+    p_replay.add_argument("--stt-provider", choices=("elevenlabs", "openrouter"),
+                          default="elevenlabs", help="批次 STT provider（預設 elevenlabs）")
+    p_replay.add_argument("--stt-model", help="覆寫 provider 的預設模型 slug")
     p_replay.add_argument(
         "--keyterms", action="store_true",
         help="把名冊姓名／別名／部門詞當 keyterms 提示傳給 STT",
@@ -1599,6 +1626,7 @@ def main(argv: list[str] | None = None) -> int:
                 script, directory, args.log,
                 keyterms=args.keyterms, ab=args.ab,
                 pause=args.pause, out_path=args.out,
+                provider=args.stt_provider, model=args.stt_model,
             )
         except ReplayKeyError as exc:
             print(exc, file=sys.stderr)

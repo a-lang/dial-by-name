@@ -140,6 +140,11 @@ JSONL 的 `stream.error`／`stream.detail`（2026-11-25 裁定維持現狀；電
 `frames > 0`；`frames` 只用來抓「檔案沒出現」這種系統故障，且只能在 `result` 判定
 （`StopMixMonitor` 後必定至少 flush 一次）。
 
+**批次 STT**（`AGI_STT_PROVIDER=elevenlabs-batch|openrouter`）沒有 WS：`start` 只登記
+session，`result` 進門才整檔轉錄。失敗語意走 `handle_turn` 既有契約：`SttAuthError`（401）
+→ `hangup`＋goodbye、`SttError`／OSError → `retry`、空逐字稿 → `retry`、未預期 →
+`fallback`；對應的 `stt_status` 是 HTTP 狀態碼字串（如 `"401"`）或 `"timeout"`。
+
 ## 7. 每輪 JSONL（`out/calls/YYYYMMDD.jsonl`）
 
 一行一輪，`AGI_LOGS` 決定目錄。這是本檔的單一定義；指標怎麼從它算出來見
@@ -153,7 +158,8 @@ JSONL 的 `stream.error`／`stream.detail`（2026-11-25 裁定維持現狀；電
 | `seq` | int | 輪次序號（`result` 才有） |
 | `wav` | str | 主檔路徑（**join key**；檔案本身已刪，名稱保留） |
 | `stt.text` / `.lang` / `.ms` | str／str／int | 逐字稿、語言、等待毫秒（成功標準 #1 的量測點） |
-| `stream.status` / `.open_ms` / `.commit_ms` | str／int／int | Realtime 串流狀態與耗時 |
+| `stt.provider` / `.model` | str／str? | STT 供應商與模型（串流＝`elevenlabs-realtime`；批次＝`.env` 的 `AGI_STT_PROVIDER`） |
+| `stream.status` / `.open_ms` / `.commit_ms` | str／int／int | Realtime 串流狀態與耗時；**批次輪次沒有 `stream` 鍵**（`calls.py stats` 以此分類） |
 | `stream.frames` / `.partials` | int／int | 旁路影格數／VAD partial 次數 |
 | `stream.bypass` / `.error` / `.detail` | str／str／str | 旁路檔、錯誤分類（`auth`／`ws`…）、細節 |
 | `candidates[]` | `[{pid, score}]` | 前 5 名候選（`result` 時＝帶回去的 `DBN_CANDS`） |
@@ -167,4 +173,4 @@ JSONL 的 `stream.error`／`stream.detail`（2026-11-25 裁定維持現狀；電
 |---|---|
 | 逐字稿 → 候選 **1:N** | 一句話收斂出最多 `top_k` 個候選（預設 20，決策只用前幾個） |
 | 候選 → 澄清句 **N:1** | 預設只播一句「請說全名」（不列姓名）；只有 `disclose_names=True` 時才退化成「N 選 1」（同姓或同音、且 ≥ top×0.8） |
-| `DBN_ACTION` 六值 → `Decision.action` 五值 | `retry` 是**傳輸層**值：生產 `handle_result()` 只有沉默（`no-speech`：無 commit 且無 partial）與空逐字稿（`empty`，經 `handle_turn()`）→ `retry`；STT 失敗（`session.error`：auth／ws／timeout…）一律 `fallback`。離線 `handle_turn()` 的 `stt-error → retry`／`401 → hangup` 不套用到電話層。上限由 dialplan 的 `DBN_TRIES` 決定（見 [`dialplan.md`](dialplan.md) §3.9） |
+| `DBN_ACTION` 六值 → `Decision.action` 五值 | `retry` 是**傳輸層**值：串流 `handle_result()` 只有沉默（`no-speech`：無 commit 且無 partial）與空逐字稿（`empty`，經 `handle_turn()`）→ `retry`；STT 失敗（`session.error`：auth／ws／timeout…）一律 `fallback`。**批次 STT**（`AGI_STT_PROVIDER=elevenlabs-batch|openrouter`）的電話層走 `handle_turn()` 語意：401→`hangup`、STT 錯誤／空→`retry`、未預期→`fallback`。上限由 dialplan 的 `DBN_TRIES` 決定（見 [`dialplan.md`](dialplan.md) §3.9） |

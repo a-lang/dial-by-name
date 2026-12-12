@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -37,7 +38,7 @@ class SttAuthError(SttError):
 
 
 class SttRequestError(SttError):
-    """422：multipart 格式被拒（最可能是 keyterms 欄位）。"""
+    """請求參數被拒（ElevenLabs 422／OpenRouter 400）：multipart 或欄位格式不被接受。"""
 
 
 @dataclass
@@ -109,3 +110,31 @@ class SttClient:
             words=body.get("words") or [],
             raw=body,
         )
+
+
+def make_stt_client(provider: str, *, model: str | None = None,
+                    keyterms: list[str] | None = None, http=None,
+                    timeout: float | None = None):
+    """依 provider 建批次 STT client；未知 provider → `ValueError`。
+
+    `stt_openrouter` 只在選到 OpenRouter 時才 import：ElevenLabs 路徑不把
+    OpenRouter 拖進 import 圖（與 `httpx` 的 lazy import 同一個原則）。
+    """
+    provider = (provider or "").strip().lower()
+    kwargs = {} if timeout is None else {"timeout": timeout}
+    if http is not None:
+        kwargs["http"] = http
+
+    if provider == "elevenlabs":
+        return SttClient(model=model or DEFAULT_MODEL, keyterms=keyterms, **kwargs)
+    if provider == "openrouter":
+        from .stt_openrouter import DEFAULT_MODEL as OPENROUTER_DEFAULT_MODEL
+        from .stt_openrouter import OpenRouterSttClient
+
+        # OpenRouter 各模型的參數支援不一致；keyterms 不是通用欄位，送了可能 400。
+        if keyterms:
+            print("警告：OpenRouter 模型不支援 keyterms，已忽略。", file=sys.stderr)
+        return OpenRouterSttClient(model=model or OPENROUTER_DEFAULT_MODEL, **kwargs)
+    raise ValueError(
+        f"未知 STT provider：{provider!r}（合法值：elevenlabs、openrouter）"
+    )

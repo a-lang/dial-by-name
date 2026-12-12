@@ -16,7 +16,7 @@
 | FreePBX 上「講中文名字／部門 → 分機」 | ✅ 就是這個 |
 | clone 完就能用 | ❌ 參考實作；userman／dialplan／19 支音檔要自己接 |
 | 英文姓名、多語系 | ❌ 目前只做中文 |
-| 語音完全不外送 | ⚠️ 只有語音轉文字（STT）外送 ElevenLabs；決策 100% 本地 |
+| 語音完全不外送 | ⚠️ 只有語音轉文字（STT）外送（ElevenLabs；`.env` 可切 OpenRouter）；決策 100% 本地 |
 | 高併發 | ❌ 並發閘 4、session TTL 20 秒 |
 
 ## 通話流程
@@ -24,7 +24,7 @@
 ```
 1. dialplan 播 welcome、Record() 收音；AGI start 登記 session 後立即返回
 2. dialplan 播 processing，AGI result 收 WAV tail
-3. AGI 把 WAV 送 ElevenLabs Realtime STT → 逐字稿（唯一外送）
+3. AGI 把 WAV 送 STT → 逐字稿（唯一外送；ElevenLabs Realtime，`.env` 可切批次 provider）
 4. core 在本機做正規化、拼音、模糊音 → 候選收斂（top-k，預設 20；毫秒級）
 5. decide() 給出 route／route_dept／ask／hangup
 6. dialplan 依 DBN_* 轉接、播下一句或送總機
@@ -81,7 +81,7 @@ EOF
 chmod 600 .env
 ```
 
-`ELEVENLABS_API_KEY` 用編輯器填，不進指令行；含 `DBN_MYSQL_*` 四鍵的完整範本見 [`deploy.md#env`](docs/deploy.md#env)。
+`ELEVENLABS_API_KEY` 用編輯器填，不進指令行；含 `DBN_MYSQL_*` 四鍵與 STT provider 切換（`AGI_STT_PROVIDER`）的完整範本見 [`deploy.md#env`](docs/deploy.md#env)。
 預期：`ls -l .env` 權限 `-rw-------`。
 
 **5. 放 19 支提示音**（約 5 分鐘）
@@ -120,8 +120,9 @@ userman 模式的 `data/aliases.json`、dialplan 貼上與冒煙撥號是 [`depl
 |---|---|
 | FreePBX／Asterisk 22+ | dialplan 貼 `extensions_custom.conf`；名冊走 FreePBX userman |
 | `uv`＋Python 3.11 | 部署樹的 `.venv` 由 `uv sync` 產生 |
-| 對外 443（WSS 到 `api.elevenlabs.io`） | 唯一外部依賴；連不出去＝每通 `fallback` → 總機（不是掛線） |
+| 對外 443（WSS 到 `api.elevenlabs.io`；OpenRouter 模式改 HTTPS 到 `openrouter.ai`） | 唯一外部依賴；連不出去＝每通 `fallback` → 總機（不是掛線） |
 | `ELEVENLABS_API_KEY` | 只寫部署樹的 `.env`：權限 600、不入版控 |
+| `OPENROUTER_API_KEY` | 僅 `AGI_STT_PROVIDER=openrouter` 時需要；同樣只寫 `.env`、權限 600 |
 | DB 唯讀存取 | `/etc/freepbx.conf` 可讀，或 `.env` 的 `DBN_MYSQL_*` 四鍵；兩邊都不成＝拒絕啟動 |
 | `recordings/` 可寫 | `Record()`／`MixMonitor()` 不會自建目錄；不存在＝錄音失敗 |
 

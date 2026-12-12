@@ -67,6 +67,12 @@ flowchart TD
 | `result` | `Playback(processing)` 之後 | 取 transcript → `decide()` → 六個 `DBN_*`，刪兩支 wav | 六個通道變數（空值也送） |
 
 `start` 立即返回，所以收音期間 dialplan 不必等 AGI；決策與六個 `DBN_*` 全在 `result`。
+
+**批次模式**（`AGI_STT_PROVIDER=elevenlabs-batch|openrouter`）：`start` 只登記 session
+（不開 WS，並發閘／TTL／兩檔清理照舊），`result` 進門才整檔轉錄——走同一個 `handle_turn`
+（401→`hangup`、錯誤／空→`retry`、未預期→`fallback`，語意零新發明）。代價：來電者在
+processing 播音後多等轉錄時間（HTTP 逾時 12 秒，低於 AGI handler 25 秒 deadline）；
+回滾＝拿掉 `AGI_STT_PROVIDER` 重啟。
 參數、回傳與 `Decision` → PBX 對映見 [`agi-protocol.md`](agi-protocol.md)。
 
 失敗時 dialplan 還有安全網：`AGISTATUS != SUCCESS` → 總機；`start` 崩潰或服務重啟導致
@@ -126,8 +132,9 @@ label `dept_<id>` 與音檔尾碼 `dept-<id>`；中文部門名只進 log／payl
 **按鍵只用來選「部門／總機」，永遠不用來盲選人**：來電者若分得出是哪一位就不需要澄清；
 分不出來，更不可能知道 1 和 2 各是誰。`Decision.label` 保留姓名，但只給 log 用，不進 `speech`。
 
-- 唯一的第三方是 STT（ElevenLabs Realtime，`scribe_v3_live`；批次工具仍用 `scribe_v2`），
-  它聽到的本來就是來電者的語音；決策 100% 本地，整本電話簿不出機器。
+- 唯一的第三方是 STT（ElevenLabs Realtime `scribe_v3_live`；`.env` 可切批次 provider：
+  ElevenLabs `scribe_v2` 或 OpenRouter），它聽到的本來就是來電者的語音；
+  決策 100% 本地，整本電話簿不出機器。
 - `recordings/` 的暫存 wav 在 `result` 即刪，其餘由 sweeper 在 **TTL 20 秒**內清；
   `kill -9` 後沒有外部清理器（已知限制）。
 - `data/aliases.json` 與 `sounds/zh/manifest.json` 含真名：不入版控、權限 600、不對外 serve；
@@ -141,7 +148,8 @@ label `dept_<id>` 與音檔尾碼 `dept-<id>`；中文部門名只進 log／payl
 dialname/core.py           正規化、拼音變體、模糊音、評分、索引桶、部門解析、澄清判斷
 dialname/decision.py       決策樹 decide()、clarify_plan、姓名音檔命名（clip_hash／manifest）
 dialname/agi.py            AGI 兩相處理器（start／result）＋薄協議層（不碰電話層）
-dialname/stt_client.py     ElevenLabs Scribe v2 批次 adapter（wav → Transcript）
+dialname/stt_client.py     ElevenLabs Scribe v2 批次 adapter（wav → Transcript）＋`make_stt_client()` provider 工廠
+dialname/stt_openrouter.py OpenRouter 批次 adapter（OpenAI 相容 multipart 只送 file＋model；Bearer `OPENROUTER_API_KEY`）
 dialname/stt_realtime.py   ElevenLabs Realtime WS client（`scribe_v3_live`；PCM 串流／事件解析／錯誤分類）
 dialname/turns.py          TurnManager：一輪一 session、WAV tail、TTL sweeper
 dialname/health.py         sweeper heartbeat／status 判定（out/agi.health.json）

@@ -7,6 +7,31 @@
 
 純內部重構不必逐條列出；變更行為（決策、門檻、名冊）仍必須寫**改了什麼、為什麼、對指標的影響**。
 
+## 2026-12-12
+
+### Added
+
+- STT provider／模型可切換（正式通話＋離線工具鏈）：
+  - `agi_server.py` `--stt-provider {elevenlabs-realtime,elevenlabs-batch,openrouter}`
+    （預設 `elevenlabs-realtime`，現行行為零變更）＋`--stt-model`；`.env` 的
+    `AGI_STT_PROVIDER`／`AGI_STT_MODEL` 經 `scripts/agi.sh` 轉傳（與 `AGI_PBX_DB` 同款，
+    回滾＝拿掉那行重啟）。批次 provider 缺對應 key → 拒絕啟動。
+  - 批次模式兩相協議：`start` 只登記 session（不開 WS），`result` 整檔轉錄後走既有
+    `handle_turn`——失敗語意零新發明（401→`hangup`、錯誤／空→`retry`、未預期→
+    `fallback`）。dialplan 不變；來電者在 processing 播音後多等轉錄時間（批次 HTTP
+    逾時 12 秒，低於 AGI handler 25 秒 deadline，上層仍有 `AGISTATUS` 安全網）。
+  - `dialname/stt_openrouter.py`：OpenRouter 批次 adapter（OpenAI 相容 multipart、
+    只送 `file`＋`model`——任何模型都吃的最小參數集、Bearer `OPENROUTER_API_KEY`；
+    401/403→`SttAuthError`、400→`SttRequestError`）；`make_stt_client()` 工廠；
+    `stt_batch.py`／`scripts/calls.py` 加 `--stt-provider`／`--stt-model`（OpenRouter
+    不支援 keyterms，警告後忽略）。換模型＝改 `AGI_STT_MODEL` 一行，查可用模型：
+    `curl -fsS https://openrouter.ai/api/v1/audio/transcriptions/models`。
+  - JSONL 逐輪記錄加 `stt.provider`／`stt.model`；批次輪次刻意不寫 `stream` 鍵，
+    `calls.py stats` 以此分類並輸出 per-provider 延遲行（實撥 A/B 的量測儀器）。
+  - 為什麼：不改程式即可 A/B 其他 ASR 供應商與模型，實撥品質證據直接餵後續決策。
+    L0 342 題與決策層不變（251→289 全綠，新增皆為 provider／批次模式測試；
+    `core.py`／`decision.py`／dialplan 零改動）。
+
 ## 2026-12-10
 
 ### Changed

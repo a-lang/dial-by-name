@@ -22,6 +22,8 @@
 
 選項
 ----
+    --stt-provider NAME    elevenlabs（預設）或 openrouter
+    --stt-model SLUG       覆寫 provider 的預設模型（elevenlabs: scribe_v2；openrouter: cohere/transcribe-2）
     --fake                 不呼叫 API：transcript = truth_text、cer=0.0、lang=null（零成本驗流程）
     --keyterms FILE        一行一個詞（UTF-8）
     --keyterms-from PATH   從名冊生成姓名＋部門名＋別名（去重保序；與 --keyterms 互斥）
@@ -34,7 +36,7 @@
       "kind", "dept_expect", "cer", "lang"}]
     cer = rapidfuzz 字元級 Levenshtein 距離 ÷ truth_text 長度（不引入 jiwer）。
 
-錯誤處理沿用 `SttClient`：401/403 與 422 帶診斷訊息直接拋出、不重試；
+錯誤處理沿用 STT client：401/403 與 400/422 帶診斷訊息直接拋出、不重試；
 批次中止時**保留已完成的 JSON**，不讓整批白跑。
 """
 
@@ -48,7 +50,7 @@ from pathlib import Path
 from rapidfuzz.distance import Levenshtein
 
 from dialname.core import load_directory, to_simplified
-from dialname.stt_client import SttClient
+from dialname.stt_client import make_stt_client
 
 ROOT = Path(__file__).parent
 DEFAULT_OUT = ROOT / "out" / "transcripts.json"
@@ -119,7 +121,7 @@ def missing_audio(rows: list[dict[str, str]], audio_dir: Path) -> list[str]:
 # --------------------------------------------------------------------------- #
 # 主流程
 # --------------------------------------------------------------------------- #
-def build_rows(rows: list[dict[str, str]], audio_dir: Path, client: SttClient | None,
+def build_rows(rows: list[dict[str, str]], audio_dir: Path, client,
                fake: bool, out: list[dict]) -> None:
     """逐筆轉稿並 append 到 `out`：中途失敗時已完成的部分還在，才能落檔保留。"""
     for i, row in enumerate(rows, 1):
@@ -162,6 +164,9 @@ def main(argv: list[str] | None = None) -> int:
     kt.add_argument("--keyterms-from", metavar="PATH", help="從名冊生成 keyterms（如 data/people.json）")
     ap.add_argument("--keyterms-style", choices=("sc", "tc"), default="tc",
                     help="名冊詞彙樣式：sc 轉簡體、tc 保留繁體（預設 tc，只在 --keyterms-from 時有意義）")
+    ap.add_argument("--stt-provider", choices=("elevenlabs", "openrouter"), default="elevenlabs",
+                    help="批次 STT provider（預設 elevenlabs）")
+    ap.add_argument("--stt-model", help="覆寫 provider 的預設模型 slug")
     ap.add_argument("--fake", action="store_true", help="不呼叫 API：transcript = truth_text、cer=0.0、lang=null")
     ap.add_argument("--limit", type=int, help="只處理前 N 筆")
     args = ap.parse_args(argv)
@@ -175,6 +180,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.limit is not None and args.limit <= 0:
         ap.error("--limit 必須 > 0")
 
+    key_env = "OPENROUTER_API_KEY" if args.stt_provider == "openrouter" else "ELEVENLABS_API_KEY"
+
     if args.keyterms:
         keyterms = load_keyterms_file(Path(args.keyterms))
     elif args.keyterms_from:
@@ -185,9 +192,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.audio:
         if args.fake:
             ap.error("--fake 需要 truth_text 才有意義；單檔模式請直接打真 API")
-        client = SttClient(keyterms=keyterms)
+        client = make_stt_client(args.stt_provider, model=args.stt_model, keyterms=keyterms)
         if not client.api_key:
-            raise SystemExit("ELEVENLABS_API_KEY 未設定：請先設定環境變數（不要寫進檔案）")
+            raise SystemExit(f"{key_env} 未設定：請先設定環境變數（不要寫進檔案）")
         tr = client.transcribe(Path(args.audio))
         print(json.dumps({"file": Path(args.audio).name, "transcript": tr.text,
                           "lang": tr.language}, ensure_ascii=False))
@@ -201,11 +208,11 @@ def main(argv: list[str] | None = None) -> int:
     if missing:
         raise SystemExit(f"truth.csv 指到不存在的 wav：{'、'.join(missing)}")
 
-    client: SttClient | None = None
+    client = None
     if not args.fake:
-        client = SttClient(keyterms=keyterms)
+        client = make_stt_client(args.stt_provider, model=args.stt_model, keyterms=keyterms)
         if not client.api_key:
-            raise SystemExit("ELEVENLABS_API_KEY 未設定：請先設定環境變數，或改用 --fake")
+            raise SystemExit(f"{key_env} 未設定：請先設定環境變數，或改用 --fake")
 
     print(f"audio-dir={audio_dir}  truth={args.truth}  "
           f"模式={'fake' if args.fake else 'live'}  keyterms={len(keyterms)} 筆數={len(rows)}")

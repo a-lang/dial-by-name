@@ -150,8 +150,13 @@ class TurnManager:
 
     # -- 生命週期 -----------------------------------------------------------
     def start(self, call_id: str, seq: str | int, side_wav: str | Path,
-              record_wav: str | Path | None = None) -> TurnSession:
-        """登記兩檔並背景起 worker；立刻返回，永不拋例外（閘滿／失敗＝stub）。"""
+              record_wav: str | Path | None = None, *, stream: bool = True) -> TurnSession:
+        """登記兩檔並背景起 worker；立刻返回，永不拋例外（閘滿／失敗＝stub）。
+
+        `stream=False`（批次 STT）：只登記 session——並發閘、TTL／sweep、兩檔清理全部
+        照舊，但不起 worker、不連 WS；`final` 直接設起來表示「沒有 worker 要等」，
+        轉錄與決策由 `result` 自己做。
+        """
         side = Path(side_wav)
         record = Path(record_wav) if record_wav else record_path_for(side)
         session = TurnSession(
@@ -168,6 +173,9 @@ class TurnManager:
             # 同一輪被 start 兩次：舊的讓路但不清檔（新的一輪正在寫同兩個檔）
             self._abort(old, unlink=False)
         if session.stub:
+            return session
+        if not stream:
+            session.final.set()
             return session
 
         thread = threading.Thread(target=self._run, args=(session,), daemon=True,

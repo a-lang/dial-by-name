@@ -213,8 +213,9 @@ Asterisk 設定。寫檔一律「寫暫存 → `mv` 取代」，避免半寫入�
 ## 6. 外部模型：移除的理由、重開條件
 
 **2026-11-21 起決策層零外部模型存取**：`decide()` 沒有委派參數，`dialname/` 內沒有任何
-通往外部 API 的路徑。外部服務只剩 STT（ElevenLabs Realtime，`scribe_v3_live`），它聽到的本來
-就是來電者的語音。
+通往外部 API 的路徑。外部服務只剩 STT（ElevenLabs Realtime `scribe_v3_live`；
+2026-12-12 起 `.env` 可切批次 provider：ElevenLabs `scribe_v2` 或 OpenRouter），
+它聽到的本來就是來電者的語音。
 
 原本的設計是在「本地收斂不了的多候選」那一段（也就是現在的 `ambiguous-ask:<why>`，#9）
 把候選交給外部分類器挑一個。實測該分支在**全部現有語料的可達率是 0**：

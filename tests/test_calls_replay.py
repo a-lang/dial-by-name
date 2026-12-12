@@ -326,3 +326,46 @@ def test_replay_without_key_stops(tmp_path, directory, monkeypatch, capsys):
     assert code == 2
     assert "ELEVENLABS_API_KEY 未設定" in captured.err
     assert not (tmp_path / "out").exists()
+
+
+def test_replay_openrouter_without_key_stops(tmp_path, directory, monkeypatch, capsys):
+    """缺 key 的訊息要對應 provider 的環境變數，不是永遠 ElevenLabs。"""
+    log = tmp_path / "session" / "20261119.jsonl"
+    build_session(log)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setattr(calls, "ENV_PATH", tmp_path / "no-such.env")
+    monkeypatch.setattr(calls, "REPLAY_DIR", tmp_path / "out")
+
+    code = calls.main(["replay", str(log), "--stt-provider", "openrouter"])
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "OPENROUTER_API_KEY 未設定" in captured.err
+    assert "ELEVENLABS_API_KEY" not in captured.err
+    assert not (tmp_path / "out").exists()
+
+
+def test_replay_forwards_provider_and_model(tmp_path, directory, monkeypatch):
+    log = tmp_path / "session" / "20261119.jsonl"
+    texts = build_session(log)
+    seen = {}
+
+    class Client:
+        api_key = "k"
+
+        def transcribe(self, path):
+            return SimpleNamespace(text=texts.get(Path(path).name, ""), language="zho")
+
+    def factory(provider, **kwargs):
+        seen.update(provider=provider, **kwargs)
+        return Client()
+
+    monkeypatch.setattr(calls, "make_stt_client", factory)
+
+    code = calls.main(["replay", str(log), "--stt-provider", "openrouter",
+                       "--stt-model", "cohere/transcribe-2", "--pause", "0",
+                       "--out", str(tmp_path / "r.json")])
+
+    assert code == 0
+    assert seen == {"provider": "openrouter", "model": "cohere/transcribe-2",
+                    "keyterms": []}
