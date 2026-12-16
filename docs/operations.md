@@ -10,6 +10,10 @@
 `scripts/agi.sh` 與 `.venv/bin/` 的 entry point 會直接失效；原因與條件見
 [`deploy.md#account`](deploy.md#account)。
 
+操作帳號＝**root**（部署樹管理與 AGI 服務同帳號）：本檔指令以 root 執行；
+`recordings/` 是唯一例外（asterisk 可寫，Asterisk daemon 寫入），擁有權矩陣見
+[`deploy.md#account`](deploy.md#account)。
+
 <a id="start"></a>
 ## 啟停：`scripts/agi.sh`
 
@@ -85,8 +89,8 @@ jsonl: 2026-11-26T09:59:58+08:00  /opt/dial-by-name/out/calls/20261126.jsonl
 <a id="roster"></a>
 ## 人員異動（6 步）
 
-1. userman 改人／外部目錄同步：`sudo fwconsole userman --syncall --force`
-   （FreePBX 管理指令需 root；AD/LDAP 先拉進 DB）。userman 本身**不需要** Apply Config：
+1. userman 改人／外部目錄同步：`fwconsole userman --syncall --force`
+   （root 操作；AD/LDAP 先拉進 DB）。userman 本身**不需要** Apply Config：
    姓名、部門、分機綁定只寫 `userman_users`，AGI 直接 SELECT。例外是同一批動到分機（Extensions，
    含 Quick Create 建的使用者）、queue、ring group、inbound route，或改了 `extensions_custom.conf`——
    那才需要 reload dialplan（`asterisk -rx 'dialplan reload'` 或 GUI 的 Apply Config），
@@ -124,8 +128,8 @@ After=network.target
 
 [Service]
 Type=simple
-User=asterisk
-Group=asterisk
+User=root
+Group=root
 WorkingDirectory=/opt/dial-by-name
 EnvironmentFile=/opt/dial-by-name/.env
 ExecStart=/opt/dial-by-name/.venv/bin/python agi_server.py \
@@ -151,7 +155,7 @@ grep "roster: source" out/agi.log | tail -1    # 金絲雀：people=N
 
 注意事項：
 
-- `EnvironmentFile` 只為 `ELEVENLABS_API_KEY`（`.env` 權限 600、owner asterisk）；
+- `EnvironmentFile` 只為 `ELEVENLABS_API_KEY`（`.env` 權限 600、owner root）；
   名冊模式由 `ExecStart` 的 flag 決定，`AGI_*` 環境變數是 wrapper 專用。
 - `ExecReload` SIGHUP＝只換名冊；**改程式碼仍需 restart**（新進程）。
 - `Restart=on-failure` 是對無聲死亡的防護，不是萬靈丹——systemd 模式的權威是

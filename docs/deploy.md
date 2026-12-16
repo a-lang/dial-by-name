@@ -1,10 +1,12 @@
 # 部署：從 clone 到第一通電話
 
-本檔從 `git clone` 走到第一通電話：先期條件、部署樹、`.env`、音檔、dialplan、啟動與更新。開始前需要 FreePBX 22+、可 SSH 的 `asterisk` 帳號，以及 19 支提示音（repo 不含音檔）。
+本檔從 `git clone` 走到第一通電話：先期條件、部署樹、`.env`、音檔、dialplan、啟動與更新。開始前需要 FreePBX 22+、可 SSH 的 `root` 帳號，以及 19 支提示音（repo 不含音檔）。
 
 全程在**部署主機**上、cwd 一律部署樹；每一步的產物就是後續步驟引用的路徑。
-本檔預設以 `asterisk` 帳號執行（`ssh asterisk@<pbx>`）：`/opt` 底下的部署目錄由 root 建一次，
-其餘（音檔目錄 `/var/lib/asterisk/sounds`、`/etc/asterisk`）本為 asterisk 所有。
+本檔預設以 `root` 執行：部署樹管理與 AGI 服務**同一帳號**（文件帳號＝服務帳號，
+避免雙帳號檔案歸屬打架）。唯一例外是 `recordings/`——Asterisk daemon（`asterisk`
+帳號）的寫入點，**維持 asterisk 可寫**；音檔目錄 `/var/lib/asterisk/sounds`、`/etc/asterisk`
+本為 asterisk 所有，root 皆可讀寫，不需動。
 決策層沒綠的版本不要接電話；開發端回歸見 [`CONTRIBUTING.md`](../CONTRIBUTING.md)。
 
 <a id="prereq"></a>
@@ -16,11 +18,11 @@
 |---|---|---|
 | 1 | FreePBX＋Asterisk 22+ | dialplan 貼 `extensions_custom.conf`；名冊走 FreePBX userman（`AGI_PBX_DB=1`＋`AGI_SOURCE_DIRECTORY`） |
 | 2 | `git`＋`uv` | `git --version && uv --version`。缺 `uv`：`curl -LsSf https://astral.sh/uv/install.sh \| sh`（裝完重開 shell） |
-| 3 | 服務帳號 | **建議** `asterisk`（與 Asterisk 寫檔同帳號）；專用帳號是**可選**，代價見下節 |
-| 4 | 操作帳號＝`asterisk` | 部署全程以 asterisk 直接操作；`fwconsole` 與補裝系統套件才需要 root |
+| 3 | 服務帳號 | **`root`**（部署樹管理與 AGI 服務同帳號）；`recordings/` 例外維持 asterisk 可寫，見下節矩陣 |
+| 4 | 操作帳號＝`root` | 部署全程以 root 直接操作；`fwconsole` 本來就只有 root 能跑 |
 | 5 | 對外 443（WSS 到 `api.elevenlabs.io`） | 唯一外部依賴；連不出去＝每通 `fallback` → **總機**（不是掛線） |
 | 6 | 本機 `127.0.0.1:4573` | Asterisk→AGI 走 loopback、僅本機；不必開防火牆，也不要對外 listen |
-| 7 | DB 唯讀存取 | `/etc/freepbx.conf` 可讀（建議 asterisk 帳號的預設路徑），或 `.env` 補齊 `DBN_MYSQL_*` 四鍵；兩邊都不成＝拒絕啟動 |
+| 7 | DB 唯讀存取 | `/etc/freepbx.conf` 可讀（root 恆可讀），或 `.env` 補齊 `DBN_MYSQL_*` 四鍵；兩邊都不成＝拒絕啟動 |
 | 8 | FreePBX 設定面 | `DBN_OPERATOR` 的落點（總機分機／ring group）、Inbound Route／Custom Destination；貼法見 [`dialplan.md#snippet`](dialplan.md#snippet) |
 | 9 | `ELEVENLABS_API_KEY` | 只寫進部署樹的 `.env`（第 4 步），不進指令行、不進版控 |
 
@@ -37,21 +39,34 @@ mode-only 變更而被拒絕合併。
 
 `/opt/dial-by-name` 可以換，但四條要同時成立：
 
-1. 服務帳號對部署樹**可讀可執行**（`.venv/bin/python`、`dialname/`、`data/`、`scripts/`），
-   對 `out/` 與 `recordings/` **可寫**；
+1. AGI 服務（root）對部署樹可讀可執行——root 恆成立，免設定；
+   `recordings/` 維持 **asterisk 可寫**（Asterisk daemon 的唯一寫入點）；
 2. 不在 Asterisk／FreePBX 自管路徑（`sounds/`、`moh/`）底下——那兩棵 FreePBX 會重寫；
 3. 不在 `/var/lib/asterisk`（web 帳號家目錄）底下——理由見上一段；
 4. `DBN_SOUND`／`DBN_OPERATOR`／`DBN_WAV` 等 dialplan 變數的地點對得上。
 
-**帳號：建議 `asterisk`**。與 Asterisk 同帳號寫檔＝`recordings/` 零權限工程
-（`Record()`／`MixMonitor()` 落的 wav，AGI 與 sweeper 直接可讀可刪），DB 走 `/etc/freepbx.conf` 也免設定。
+**帳號：`root`**。部署樹管理與 AGI 服務同一帳號（文件帳號＝服務帳號）；服務以 root
+讀寫 `out/`、讀刪 Asterisk 寫進 `recordings/` 的暫存 wav，零權限工程。擁有權矩陣：
 
-**可選：專用帳號**（例如 `dbn`）。隔離更好，代價三條：
+| 路徑 | 寫入者 | 擁有權定案 |
+|---|---|---|
+| `recordings/` | Asterisk daemon（`Record()`／`MixMonitor()`） | **維持 asterisk 可寫，不可 chown root**（chown root＝錄音失敗） |
+| `out/`（log／pid／health／jsonl） | AGI 服務 | root |
+| `.env`、`data/aliases.json` | 服務只讀 | root、600 |
+| `/var/lib/asterisk/sounds/dbn/zh/` | Asterisk 只讀 Playback | 644 可讀即可，owner 無所謂 |
+| 部署樹其餘 | root（git／uv sync） | root |
 
-1. `recordings/` 要共享群組＋setgid（`sudo chgrp asterisk recordings && sudo chmod 2770 recordings`），
-   否則 Asterisk 寫的 wav 服務刪不掉；
-2. `.env` **必須**補 `DBN_MYSQL_*` 四鍵（專用帳號讀不到 `/etc/freepbx.conf`）；
-3. 啟動改以該帳號登入（或 `sudo -u <帳號>`）。
+**uv 的位置**：`fwconsole chown` 的轟炸範圍是 `/var/lib/asterisk` 整棵樹——部署樹搬 `/opt`
+解決了樹本身（前科見 CHANGELOG 2026-12-10），但 **uv 本體若裝在該樹下**（asterisk 家目錄的
+`~/.local/bin`）exec bit 一樣會被拔。以 root 部署後 uv 落在 `/root`，暴露自然消除；既有
+asterisk 帳號建置的部署切換 root 時：
+
+1. uv 複製到 `/usr/local/bin`（離開轟炸範圍，root／其他帳號共用）。
+2. `.venv` 若指向 uv 管的 Python（`~asterisk/.local/share/uv/python/…`）：設
+   `UV_PYTHON_INSTALL_DIR` 搬到 root 家目錄外（如 `/opt/uv-python`），重跑 `uv sync` 重建。
+3. `chown -R root:root /opt/dial-by-name`，**但 `recordings/` 除外**：
+   `chown asterisk:asterisk recordings`（維持 daemon 可寫）。
+4. `.env`／`data/aliases.json` 確認 owner root、權限 600。
 
 ## 部署主線（10 步）
 
@@ -59,14 +74,14 @@ mode-only 變更而被拒絕合併。
 ### 1. 部署樹：`git clone`
 
 ```bash
-sudo mkdir -p /opt/dial-by-name && sudo chown asterisk:asterisk /opt/dial-by-name   # 只需 root 這一次
+mkdir -p /opt/dial-by-name
 git clone <repo-url> /opt/dial-by-name
 cd /opt/dial-by-name
 git checkout <tag-or-commit>   # 選用：鎖版本，部署可重現
 ```
 
 - 目標目錄必須**不存在或為空**（`git clone` 不進非空目錄）。
-- 樹屬於操作帳號（本帳號 clone）：服務直接讀寫樹內自有目錄，不需 `chown`。
+- 樹屬於 root（本帳號 clone）：服務與部署管理同帳號，不需 `chown`；`recordings/` 例外見第 3 步。
 - `scripts/agi.sh` 用腳本位置推算根目錄，不依賴 cwd。
 
 ### 2. 依賴：`uv sync`
@@ -86,17 +101,23 @@ uv sync     # 產部署樹的 .venv/（依 pyproject.toml + uv.lock；不入版�
 ```bash
 cd /opt/dial-by-name
 mkdir -p recordings out/calls
-chmod -R 0770 recordings out
-touch recordings/.probe out/calls/.probe
-rm recordings/.probe out/calls/.probe
+chown asterisk:asterisk recordings   # 唯一例外：Asterisk daemon 的寫入點
+chmod 0770 recordings
+chmod -R 0770 out
+sudo -u asterisk touch recordings/.probe   # recordings：Asterisk daemon（asterisk）寫入點
+touch out/calls/.probe                     # out/：AGI 服務（root）寫入點
+rm -f recordings/.probe out/calls/.probe
 ```
 
 - Asterisk 的 `Record()`／`MixMonitor()` **不會自建目錄**：`recordings/` 不存在＝錄音失敗
   （`RECORD_STATUS=ERROR` → `retry` → 掛線）。
+- `recordings/` 維持 **asterisk 可寫**（擁有權矩陣唯一例外）；AGI 服務跑 root，
+  讀刪 daemon 寫進去的暫存 wav 不受影響。
 - `recordings/` 只放通話中的暫存 wav：走到 `result` 即刪，其餘由 sweeper 在 20 秒內清；
   靜止時必須是空的（有殘檔＝sweeper 沒在跑）。
 - `out/calls/` 是 JSONL 落點（`AGI_LOGS` 預設）；`out/` 另有 `agi.log`／`agi.pid`／`agi.health.json`。
-- `touch` probe 兩檔都要過；失敗＝服務寫不進去。
+- probe 各以**實際寫入者**的身分驗：`recordings/` 用 asterisk、`out/` 用 root；
+  失敗＝該寫入者寫不進去。
 
 <a id="env"></a>
 ### 4. `.env`
@@ -122,7 +143,7 @@ chmod 600 .env
   （`scripts/agi.sh` 用 `set -a` 載入，值有空格要加引號）。
 - `AGI_PBX_DB=1`＋`AGI_SOURCE_DIRECTORY`（換成你的 userman 目錄名，值要加引號）＝正式名冊；
   拿掉這兩行則退回 `data/people.json` 示範名冊（40 人，僅供離線開發）。
-- `DBN_MYSQL_*` 四鍵全有才用；缺任一 fallback `/etc/freepbx.conf`（需 asterisk 可讀），
+- `DBN_MYSQL_*` 四鍵全有才用；缺任一 fallback `/etc/freepbx.conf`（root 恆可讀），
   兩邊都不齊或連線失敗 → 拒絕啟動。
 - `AGI_STT_PROVIDER`＝正式通話的 STT：不設或空＝`elevenlabs-realtime`（現行行為）；
   `elevenlabs-batch`／`openrouter`＝批次模式（`start` 不開 WS、`result` 整檔轉錄，
@@ -130,8 +151,8 @@ chmod 600 .env
   （預設 `scribe_v2`／`cohere/transcribe-2`）；回滾＝拿掉這兩行重啟。
 - `OPENROUTER_API_KEY` 僅 `AGI_STT_PROVIDER=openrouter` 時必填（缺了拒絕啟動）。
   OpenRouter 可用模型查詢（免 key）：
-  `curl -fsS https://openrouter.ai/api/v1/audio/transcriptions/models`。
-- 用專用帳號時：`.env` 的 owner 改該帳號，且 `DBN_MYSQL_*` 四鍵**必填**。
+  `curl -fsS https://openrouter.ai/api/v1/audio/transcriptions/models`；
+  實測比較與測試 SOP 見 [`README.md`](../README.md#stt-模型實測比較openrouter-批次)。
 
 <a id="aliases"></a>
 ### 5. `data/aliases.json`（userman 名冊的別名 sidecar）

@@ -38,13 +38,13 @@
 
 ## 快速開始
 
-在 PBX 上以 `asterisk` 帳號操作；完整指令與失敗排查在 [`docs/deploy.md`](docs/deploy.md)。
+在 PBX 上以 `root` 帳號操作；完整指令與失敗排查在 [`docs/deploy.md`](docs/deploy.md)。
 以下六步都在部署樹 `/opt/dial-by-name` 內執行。
 
 **1. 取得程式碼**（約 1 分鐘）
 
 ```bash
-sudo mkdir -p /opt/dial-by-name && sudo chown asterisk:asterisk /opt/dial-by-name   # 只需 root 這一次
+mkdir -p /opt/dial-by-name
 git clone <repo-url> /opt/dial-by-name
 cd /opt/dial-by-name
 ```
@@ -64,11 +64,16 @@ uv sync
 
 ```bash
 mkdir -p recordings out/calls
-chmod -R 0770 recordings out
-touch recordings/.probe out/calls/.probe
+chown asterisk:asterisk recordings   # 唯一例外：Asterisk daemon 寫
+chmod 0770 recordings
+chmod -R 0770 out
+sudo -u asterisk touch recordings/.probe   # recordings 以 asterisk 驗（daemon 寫入點）
+touch out/calls/.probe                      # out/ 以 root 驗（AGI 服務寫入點）
+rm -f recordings/.probe out/calls/.probe
 ```
 
-預期：`touch` 不報錯；報錯＝服務寫不進去。
+預期：兩個 `touch` 都不報錯；報錯＝對應的寫入者寫不進去。`recordings/` 給 Asterisk
+daemon（asterisk 帳號）寫，其餘 root——擁有權矩陣見 [`deploy.md#account`](docs/deploy.md#account)。
 
 **4. 寫 `.env`**（約 1 分鐘）
 
@@ -136,6 +141,32 @@ userman 模式的 `data/aliases.json`、dialplan 貼上與冒煙撥號是 [`depl
 
 > **342 題是合成測資**：對照表模擬 STT 的同音錯誤，不是真實錄音，**不是準確率**。
 > 它只有一個用途——規則改壞時會掉下來。指標定義、消融與效能見 [`docs/evaluation.md`](docs/evaluation.md)。
+
+## STT 模型實測比較（OpenRouter 批次）
+
+2026-12-16 實撥：8 kHz 電話頻帶、20 通劇本（[`docs/calls.md`](docs/calls.md)），
+`language=zh` 基線（內建於 code、非 `.env` 選項——沒有它，模型的語言自動偵測會把短音
+幻聽成跨語言同音詞，始末見 [`CHANGELOG.md`](CHANGELOG.md) 2026-12-16 節）。
+
+| 模型 | 冒煙 | 實撥 | 短音「阿明」 | 延遲 p50/p95 | 成本 | 判定 |
+|---|---|---|---|---|---|---|
+| `cohere/transcribe-2` | 全對含標點 | 6/8 快篩 | `阿姨` → hangup | 843/1956ms | ~$0.000025/s | 淘汰：短音聲學保真不足 |
+| `microsoft/mai-transcribe-2.5` | 全對含標點 | 18/18 對上劇本、9/9 route 全對 | `阿门` → 0.95 → route 3102 | 680/1490ms | ~$0.000028/s | 定案（觀察期） |
+
+判準三條：
+
+1. **短音是失效熱區**（單姓氏、單別名、澄清回合短答）；長句全模型皆穩。
+2. **聽錯成中文同音詞可接受**——決策層的拼音比對會接住（`阿门`→0.95 轉對分機即此例）；
+   **跳外語或返回空即淘汰**。
+3. 延遲與成本都在每通不到 $0.001 的量級，不構成決策因素；**聲學保真度**才是。
+
+### 測試新模型的 SOP
+
+1. 離線冒煙：`uv run python stt_batch.py --audio sounds/zh/test_8k.wav --stt-provider openrouter --stt-model <id>`
+2. 快篩 8 通：#11 #5 #6 #15（失效熱區）＋ #1 #3 #9 #17（control），專屬日誌
+   `AGI_LOGS=out/calls/<場次> scripts/agi.sh restart`，台詞照 [`docs/calls.md`](docs/calls.md) §3
+3. 全過才排全場 19 通驗收，`scripts/calls.py compare` 判讀
+4. 更新本表與 [`CHANGELOG.md`](CHANGELOG.md)
 
 ## 已知限制
 

@@ -38,13 +38,13 @@ A Chinese-language "say a name / department → extension" layer for [FreePBX](h
 
 ## Quick start
 
-Operate on the PBX as the `asterisk` user; full commands and failure troubleshooting are in [`docs/deploy.md`](docs/deploy.md).
+Operate on the PBX as `root`; full commands and failure troubleshooting are in [`docs/deploy.md`](docs/deploy.md).
 All six steps run inside the deployment tree `/opt/dial-by-name`.
 
 **1. Get the code** (~1 min)
 
 ```bash
-sudo mkdir -p /opt/dial-by-name && sudo chown asterisk:asterisk /opt/dial-by-name   # root only this once
+mkdir -p /opt/dial-by-name
 git clone <repo-url> /opt/dial-by-name
 cd /opt/dial-by-name
 ```
@@ -65,11 +65,17 @@ Expect: `.venv/bin/python -V` → `Python 3.11.x`.
 
 ```bash
 mkdir -p recordings out/calls
-chmod -R 0770 recordings out
-touch recordings/.probe out/calls/.probe
+chown asterisk:asterisk recordings   # the one exception: the Asterisk daemon writes here
+chmod 0770 recordings
+chmod -R 0770 out
+sudo -u asterisk touch recordings/.probe   # probe recordings as the asterisk user (daemon writes here)
+touch out/calls/.probe                      # probe out/ as root (the AGI service writes here)
+rm -f recordings/.probe out/calls/.probe
 ```
 
-Expect: `touch` succeeds; an error means the service cannot write.
+Expect: both `touch` commands succeed; an error means the corresponding writer cannot write.
+`recordings/` stays writable by the Asterisk daemon (`asterisk`), everything else is root —
+ownership matrix in [`deploy.md#account`](docs/deploy.md#account).
 
 **4. Write `.env`** (~1 min)
 
@@ -140,6 +146,35 @@ In userman mode, `data/aliases.json`, pasting the dialplan and a smoke-test call
 
 > **The 342 questions are synthetic data**: they simulate STT homophone errors from a lookup table, are not real recordings, and are **not an accuracy rate**.
 > They serve one purpose — to drop when a rule breaks. Metric definitions, ablations and performance are in [`docs/evaluation.md`](docs/evaluation.md).
+
+## STT model comparison (OpenRouter batch)
+
+Live calls on 2026-12-16: 8 kHz telephony band, the 20-call script ([`docs/calls.md`](docs/calls.md)),
+on the `language=zh` baseline (built into the code, not a `.env` option — without it, the model's
+language auto-detection hallucinates short utterances into cross-language homophones; see the
+2026-12-16 section of [`CHANGELOG.md`](CHANGELOG.md)).
+
+| Model | Smoke | Live calls | Short "A-ming" | Latency p50/p95 | Cost | Verdict |
+|---|---|---|---|---|---|---|
+| `cohere/transcribe-2` | exact, punctuated | 6/8 screen | `阿姨` → hangup | 843/1956ms | ~$0.000025/s | Rejected: weak short-utterance fidelity |
+| `microsoft/mai-transcribe-2.5` | exact, punctuated | 18/18 matched script, 9/9 routes correct | `阿门` → 0.95 → route 3102 | 680/1490ms | ~$0.000028/s | Adopted (observation period) |
+
+Three criteria:
+
+1. **Short utterances are the failure hot spot** (a bare surname, a bare alias, short clarify
+   answers); every model handles full sentences fine.
+2. **Mishearing into a Chinese homophone is acceptable** — the decision layer's pinyin matching
+   catches it (the `阿门`→0.95 correct route is exactly this); **drifting into a foreign language
+   or returning empty is disqualifying**.
+3. Latency and cost are both under $0.001 per call — not decision factors; **acoustic fidelity** is.
+
+### SOP for testing a new model
+
+1. Offline smoke: `uv run python stt_batch.py --audio sounds/zh/test_8k.wav --stt-provider openrouter --stt-model <id>`
+2. 8-call screen: #11 #5 #6 #15 (hot spots) + #1 #3 #9 #17 (controls), dedicated log via
+   `AGI_LOGS=out/calls/<run> scripts/agi.sh restart`, lines per [`docs/calls.md`](docs/calls.md) §3
+3. Only if all pass: full 19-call acceptance, judged with `scripts/calls.py compare`
+4. Update this table and [`CHANGELOG.md`](CHANGELOG.md)
 
 ## Known limitations
 

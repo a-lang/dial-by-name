@@ -192,8 +192,11 @@
 3. **拉回本機的場次日誌**（只拉日誌目錄；wav 不拉）：
 
    ```bash
-   scp -r asterisk@my-ipbx2025:/opt/dial-by-name/out/calls/test-YYYYMMDD out/calls/
+   scp -r root@my-ipbx2025:/opt/dial-by-name/out/calls/test-YYYYMMDD out/calls/
    ```
+
+   > `out/` 是 root 擁有（0770）：以 root 拉；asterisk 帳號讀不到（擁有權矩陣見
+   > [`deploy.md#account`](deploy.md#account)）。
 
    > **錄音檔即時刪除（隱私政策）**：`result` 與 TTL sweeper 在服務內就刪掉兩支 wav，
    > PBX 的 `recordings/` 沒有東西可拉，本步驟不拉 `recordings/`。場次目錄只放 JSONL；

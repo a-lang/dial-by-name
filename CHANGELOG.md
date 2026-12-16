@@ -9,6 +9,26 @@
 
 ## 2026-12-16
 
+### Added
+
+- `README.md`／`README.en.md` 新增「STT 模型實測比較」章節：OpenRouter 批次、
+  `language=zh` 基線上的實撥結果（`cohere/transcribe-2` 淘汰、`microsoft/mai-transcribe-2.5`
+  定案）、判準三條（短音熱區／中文同音詞可接受、跳外語即淘汰／聲學保真度為準）
+  與新模型測試 SOP（冒煙→快篩 8 通→全場 19 通→更新表）。日後測新模型照表追加。
+
+### Changed
+
+- 部署帳號模型 `asterisk` → `root`（AGI 服務與部署樹管理**同帳號**，文件帳號＝服務帳號）。
+  動機：FreePBX 開機 `fwconsole chown` 對 `/var/lib/asterisk` 樹遞迴 `stripExecute()`，
+  uv 裝在該樹下（asterisk 家目錄）exec bit 會被拔——部署樹搬 `/opt` 已解決樹本身
+  （2026-12-10），但 uv 本體仍在轟炸範圍；服務與管理切 root 後 uv 落在 `/root`，
+  暴露自然消除。既有部署遷移：uv 複製 `/usr/local/bin`、`UV_PYTHON_INSTALL_DIR` 搬出
+  asterisk 家目錄、`chown -R root:root`（`recordings/` **除外**，維持 asterisk 可寫——
+  Asterisk daemon 的 `Record()`／`MixMonitor()` 寫入點，chown root＝錄音失敗）。
+  同步改：`docs/deploy.md`（前提表、帳號段擁有權矩陣、clone／權限步驟、遷移四步）、
+  `docs/operations.md`（systemd `User=root`、`.env` owner、啟停帳號）、
+  兩份 README 快速開始。對指標零影響（純部署面變更）。
+
 ### Fixed
 
 - OpenRouter 批次 STT 補送 `language=zh`（multipart 從 `file`＋`model` 擴為三欄位）。
