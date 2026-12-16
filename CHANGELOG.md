@@ -7,6 +7,20 @@
 
 純內部重構不必逐條列出；變更行為（決策、門檻、名冊）仍必須寫**改了什麼、為什麼、對指標的影響**。
 
+## 2026-12-16
+
+### Fixed
+
+- OpenRouter 批次 STT 補送 `language=zh`（multipart 從 `file`＋`model` 擴為三欄位）。
+  兩輪實撥證明不自報語言時，模型的自動偵測會把**短音**幻聽成跨語言同音詞：
+  「阿明」被 `cohere/transcribe-2` 轉成阿拉伯文 `آمين`、`microsoft/mai-transcribe-2.5`
+  轉成韓文 `아멘`（都是 "amen"）。ElevenLabs 兩路徑（realtime 的 `language_code=zh`、
+  批次的 `language="zh"`）本來就固定 zh，此次是把 OpenRouter 路徑補齊 parity。
+  注意：OpenRouter models API **沒有任何模型正式宣告** `language`（實測六個模型皆
+  200 接受、零 400），屬未文件化 passthrough；`language=None`／空字串可不送。
+  `keyterms`／`response_format` 維持不送。對指標的影響：修正 alias 情境
+  `alias-unique` 的 hangup 漏接（待實撥 #11 驗證），其餘決策路徑不變。
+
 ## 2026-12-12
 
 ### Added

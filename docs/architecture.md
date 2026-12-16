@@ -149,7 +149,7 @@ dialname/core.py           正規化、拼音變體、模糊音、評分、索�
 dialname/decision.py       決策樹 decide()、clarify_plan、姓名音檔命名（clip_hash／manifest）
 dialname/agi.py            AGI 兩相處理器（start／result）＋薄協議層（不碰電話層）
 dialname/stt_client.py     ElevenLabs Scribe v2 批次 adapter（wav → Transcript）＋`make_stt_client()` provider 工廠
-dialname/stt_openrouter.py OpenRouter 批次 adapter（OpenAI 相容 multipart 只送 file＋model；Bearer `OPENROUTER_API_KEY`）
+dialname/stt_openrouter.py OpenRouter 批次 adapter（OpenAI 相容 multipart 送 file＋model＋language=zh；Bearer `OPENROUTER_API_KEY`）
 dialname/stt_realtime.py   ElevenLabs Realtime WS client（`scribe_v3_live`；PCM 串流／事件解析／錯誤分類）
 dialname/turns.py          TurnManager：一輪一 session、WAV tail、TTL sweeper
 dialname/health.py         sweeper heartbeat／status 判定（out/agi.health.json）

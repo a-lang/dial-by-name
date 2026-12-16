@@ -1,13 +1,20 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """OpenRouter 批次 STT 的薄 adapter：wav → 逐字稿。
 
-OpenRouter 走 OpenAI 相容的 `POST /api/v1/audio/transcriptions`：multipart 只送
-`file` 與 `model`，回應 `{"text", "usage"}`。只做上傳與回應收斂成 `Transcript`，
-不碰正規化、不碰評分。
+OpenRouter 走 OpenAI 相容的 `POST /api/v1/audio/transcriptions`：multipart 送
+`file`、`model` 與 `language`（預設 `zh`，與 ElevenLabs 兩路徑同值——`stt_realtime`
+的 `language_code=zh`、`stt_client` 的 `language="zh"`），回應 `{"text", "usage"}`。
+只做上傳與回應收斂成 `Transcript`，不碰正規化、不碰評分。
 
-**只送最小通用參數集**：`keyterms`／`language`／`response_format` 一律不送。
-各模型支援的參數不同（例如 `cohere/transcribe-2` 不能帶 keyterms，帶了直接 400），
-多送參數等於把 provider 的模型矩陣寫進 client。
+`language=zh` 是 parity 修正：實撥證明不自報語言時，模型的自動偵測會把短音
+（如「阿明」）幻聽成跨語言同音詞（آمين／아멘）。models API 沒有任何模型正式
+宣告 `language`（實測六個模型皆 200 接受）；`language=None`／空字串可不送——
+此退路在建構子層（直接建 `OpenRouterSttClient` 或日後工廠開參數），
+正式入口（`agi_server`／`stt_batch`）經 `make_stt_client` 吃預設 `"zh"`，
+若某模型開始 400 拒此欄位，需 code 變更或換模型。
+`keyterms`／`response_format` 仍不送：各模型支援的參數不同（例如
+`cohere/transcribe-2` 不能帶 keyterms，帶了直接 400），多送等於把 provider 的
+模型矩陣寫進 client。
 
 金鑰只從建構子參數或 `OPENROUTER_API_KEY` 讀，不落地到任何檔案。
 `httpx` 只在真的要打 API 時才 import（建構子注入 http 的路徑不需要它）。
@@ -42,8 +49,9 @@ def _error_for_response(r) -> SttError:
         )
     if status == 400:
         return SttRequestError(
-            f"STT 請求參數被拒（{detail}）。本 adapter 只送 file 與 model；"
-            "確認音檔格式（cohere/transcribe-2 只吃 WAV）與 model slug 是否正確。",
+            f"STT 請求參數被拒（{detail}）。本 adapter 送 file、model 與 language；"
+            "確認音檔格式（cohere/transcribe-2 只吃 WAV）、model slug 是否正確，"
+            "或該模型是否接受 language 欄位。",
             status_code=status,
         )
     return SttError(f"STT 呼叫失敗（{detail}）。", status_code=status)
@@ -51,9 +59,10 @@ def _error_for_response(r) -> SttError:
 
 class OpenRouterSttClient:
     def __init__(self, api_key: str | None = None, model: str = DEFAULT_MODEL,
-                 timeout: float = 120.0, http=None):
+                 language: str | None = "zh", timeout: float = 120.0, http=None):
         self.api_key = api_key or os.environ.get("OPENROUTER_API_KEY")
         self.model = model
+        self.language = language or None    # None／空字串＝不送
         self.timeout = timeout
         if http is None:
             import httpx                      # 只有真要打 API 才 import
@@ -64,6 +73,8 @@ class OpenRouterSttClient:
         path = Path(path)
         files = {"file": (path.name, path.read_bytes(), "audio/wav")}
         data = {"model": self.model}
+        if self.language:
+            data["language"] = self.language
 
         r = self._http.post(API_URL, headers={"Authorization": f"Bearer {self.api_key or ''}"},
                             files=files, data=data)

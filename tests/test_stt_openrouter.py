@@ -59,7 +59,7 @@ def _multipart_fields(content_type: str, body: str) -> list[tuple[str, str]]:
 
 
 def test_transcribe_sends_minimal_multipart(tmp_path):
-    """OpenRouter 只吃最小通用參數：multipart 只有 file 與 model 兩個欄位。"""
+    """multipart 只有 file、model 與 language 三個欄位；keyterms／response_format 不送。"""
     wav = tmp_path / "a.wav"
     wav.write_bytes(b"RIFF0000WAVE")
     seen = {}
@@ -85,16 +85,39 @@ def test_transcribe_sends_minimal_multipart(tmp_path):
     fields = _multipart_fields(seen["content_type"], seen["body"])
     names = [name for name, _ in fields]
     single = dict(fields)
-    # 只送最小集：keyterms／language／response_format 一律不送（模型不支援就 400）。
-    assert sorted(names) == ["file", "model"]
+    # 最小集＋language=zh：keyterms／response_format 一律不送（模型不支援就 400）。
+    assert sorted(names) == ["file", "language", "model"]
     assert single["model"] == "cohere/transcribe-2"
+    assert single["language"] == "zh"
     assert single["file"] == "RIFF0000WAVE"
     assert 'filename="a.wav"' in seen["body"]
 
 
+def test_language_empty_omits_field(tmp_path):
+    """language=None／空字串＝不送：換到不吃 language 欄位的模型時的退路。"""
+    for lang in (None, ""):
+        wav = tmp_path / "a.wav"
+        wav.write_bytes(b"RIFF")
+        seen = {}
+
+        def handler(request):
+            seen["content_type"] = request.headers.get("content-type", "")
+            seen["body"] = request.read().decode("utf-8", "replace")
+            return httpx.Response(200, json={"text": "王偉"})
+
+        http = httpx.Client(transport=httpx.MockTransport(handler))
+        OpenRouterSttClient(api_key="k", language=lang, http=http).transcribe(wav)
+
+        fields = _multipart_fields(seen["content_type"], seen["body"])
+        assert sorted(name for name, _ in fields) == ["file", "model"]
+
+
 def test_default_model_is_cohere_transcribe_2():
+    c = OpenRouterSttClient(api_key="k", http=object())
     assert DEFAULT_MODEL == "cohere/transcribe-2"
-    assert OpenRouterSttClient(api_key="k", http=object()).model == "cohere/transcribe-2"
+    assert c.model == "cohere/transcribe-2"
+    # language 預設 zh：與 stt_realtime（language_code=zh）、stt_client（language="zh"）同值。
+    assert c.language == "zh"
 
 
 def test_uses_env_var_when_api_key_not_passed(tmp_path, monkeypatch):
