@@ -165,6 +165,7 @@ docs/glossary.md           欄位、列舉、常數與縮寫
 docs/sounds.md             19 支台詞、格式、命名與 hash
 docs/evaluation.md         指標、效能、合成資料警語、限制、golden 紀律
 docs/calls.md              20 通劇本協議與判定（表格由 scripts/calls.py table 產生）
+docs/stt.md                STT provider 與模型：支援矩陣、選模判準、切換、測試 SOP
 data/people.json           40 人／8 部門的合成示範名冊
 data/departments.json      8 部門定義（dept_id 契約）
 data/call_script.json      20 通劇本的機器判定

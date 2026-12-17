@@ -145,14 +145,10 @@ chmod 600 .env
   拿掉這兩行則退回 `data/people.json` 示範名冊（40 人，僅供離線開發）。
 - `DBN_MYSQL_*` 四鍵全有才用；缺任一 fallback `/etc/freepbx.conf`（root 恆可讀），
   兩邊都不齊或連線失敗 → 拒絕啟動。
-- `AGI_STT_PROVIDER`＝正式通話的 STT：不設或空＝`elevenlabs-realtime`（現行行為）；
-  `elevenlabs-batch`／`openrouter`＝批次模式（`start` 不開 WS、`result` 整檔轉錄，
-  來電者在 processing 播音後多等轉錄時間）。`AGI_STT_MODEL` 僅批次 provider 有意義
-  （預設 `scribe_v2`／`cohere/transcribe-2`）；回滾＝拿掉這兩行重啟。
+- `AGI_STT_PROVIDER`＝正式通話的 STT（不設或空＝`elevenlabs-realtime` 預設行為）；
+  `AGI_STT_MODEL` 僅批次 provider 有意義。三 provider 矩陣、定案模型建議、
+  切換與回滾語法見 [`stt.md`](stt.md)。
 - `OPENROUTER_API_KEY` 僅 `AGI_STT_PROVIDER=openrouter` 時必填（缺了拒絕啟動）。
-  OpenRouter 可用模型查詢（免 key）：
-  `curl -fsS https://openrouter.ai/api/v1/audio/transcriptions/models`；
-  實測比較與測試 SOP 見 [`README.md`](../README.md#stt-模型實測比較openrouter-批次)。
 
 <a id="aliases"></a>
 ### 5. `data/aliases.json`（userman 名冊的別名 sidecar）
@@ -181,7 +177,7 @@ uv run scripts/check_sounds.py <你的音檔目錄>
 mkdir -p /var/lib/asterisk/sounds/dbn/zh
 
 # 開發端：上傳（音檔不進 repo，只能檔案傳輸）
-scp <你的音檔目錄>/*.wav asterisk@<pbx>:/var/lib/asterisk/sounds/dbn/zh/
+scp <你的音檔目錄>/*.wav root@<pbx>:/var/lib/asterisk/sounds/dbn/zh/
 ```
 
 驗收：`check_sounds.py` 印 `OK: 19 個音檔齊全且格式正確`；

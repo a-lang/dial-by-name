@@ -202,6 +202,7 @@
 
 | 縮寫 | 全稱 | 中文 | 一句說明 |
 |---|---|---|---|
+| AEC | Acoustic Echo Cancellation | 回音消除 | 消除麥克風收到的自家喇叭／聽筒播放聲（回音）。WebRTC（瀏覽器 Web SIP Phone）預設開啟；ATA／DECT／PSTN 類終端常缺——realtime 旁路收音的提示音回音污染即發生於無 AEC 終端（見 [`dialplan.md#limits`](dialplan.md#limits)） |
 | AGI | Asterisk Gateway Interface | Asterisk 閘道介面 | Asterisk 呼叫外部服務的協議；本專案的 FastAGI 服務 |
 | AGPL | GNU Affero General Public License | GNU Affero 通用公共授權 | 本專案的授權條款 |
 | API | Application Programming Interface | 應用程式介面 | 例如 ElevenLabs API |
@@ -243,6 +244,6 @@
 | FreePBX | FreePBX | Asterisk 的網頁管理介面；本專案用它管 userman 名冊 |
 | Asterisk | Asterisk | 電話引擎；dialplan 與 AGI 的執行環境 |
 | ElevenLabs | ElevenLabs | STT 服務供應商（批次 `scribe_v2`；Realtime `scribe_v3_live`） |
-| OpenRouter | OpenRouter | ASR 模型聚合服務；批次 STT 的替代 provider（`AGI_STT_PROVIDER=openrouter`） |
+| OpenRouter | OpenRouter | ASR 模型聚合服務；批次 STT 的替代 provider（`AGI_STT_PROVIDER=openrouter`）；矩陣與切換見 [`stt.md`](stt.md) |
 | userman | User Manager | FreePBX 的使用者目錄；本專案只讀 |
 | FastAGI | FastAGI | AGI 的 TCP 協定實作；`agi_server.py` |

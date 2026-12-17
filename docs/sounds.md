@@ -54,7 +54,7 @@
 mkdir -p /var/lib/asterisk/sounds/dbn/zh
 
 # 開發端：上傳（音檔不進 repo，只能檔案傳輸）
-scp <你的音檔目錄>/*.wav asterisk@<pbx>:/var/lib/asterisk/sounds/dbn/zh/
+scp <你的音檔目錄>/*.wav root@<pbx>:/var/lib/asterisk/sounds/dbn/zh/
 ```
 
 完整前提與驗收在 [`deploy.md#sounds`](deploy.md#sounds)。

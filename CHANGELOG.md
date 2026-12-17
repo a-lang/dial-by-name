@@ -7,6 +7,36 @@
 
 純內部重構不必逐條列出；變更行為（決策、門檻、名冊）仍必須寫**改了什麼、為什麼、對指標的影響**。
 
+## 2026-12-17
+
+### Changed（回音事故診斷紀錄，非 code 變更——文件層的修正與同步）
+
+- **Realtime side-wav 的提示音回音污染**（三場分離實驗定案）：ATA＋DECT 話機在
+  iptel-to-iptel 路由下實撥 realtime，多數輪次（18/23）逐字稿被提示音尾巴污染
+  （`哪一位`／`哪个部门的` 逐字命中台詞＝hybrid 電氣回音；`我姓宁/林/名` 變體＝
+  DECT 聲學串音），實測造成 #3 misroute（2202≠2101，`silent_wrong` 違規）。
+  **機制**：`MixMonitor` 旁路收音窗口比 `Record` beep 早開約 0.3–0.5 秒，會捕獲
+  前一波播放經來話端返回的回音。**分離實驗**：同路由同話機下批次（Record 主檔）
+  乾淨；同路由改 Firefox Web SIP Phone（WebRTC AEC）後 realtime 亦乾淨且 18/18 全綠
+  （p50 231ms，`scribe_v3_live` 保真度最高——「阿明」「李佳蓉」逐字聽對）。
+  路由（iptel-to-iptel）除罪，病灶＝**side-wav 窗口 × 無 AEC 終端**。
+  **生產含意**：外線話務（PSTN／電信主幹／ATA/DECT）多屬無 AEC 類別，
+  **對外線來電的部署應使用批次 provider**（`Record` 主檔對任何終端免疫）；
+  realtime 保留給 Web SIP Phone 生態。已同步：`docs/dialplan.md`（已知限制新增回音段）、
+  兩份 README（比較表新增 realtime 基準列——含 ElevenLabs 定價 $0.22/小時——＋辨識度
+  對照新增欄位＋判準第四軸說明）、`docs/glossary.md` 新增 AEC 條目。
+- README 兩版移除「量測結果」章節：342 題合成指標的蒸餾複本——完整定義、消融與合成資料
+  警語本來就在 [`docs/evaluation.md`](docs/evaluation.md)，README 不再重複；無入站錨點。
+- STT 資訊整併：新增 [`docs/stt.md`](docs/stt.md) 為單一入口（三 provider 支援矩陣、
+  選模判準、實測比較表與辨識度對照、切換與部署語法、新模型測試 SOP）。README 兩版的
+  STT 章節縮為摘要＋指連結；`deploy.md`／`operations.md` 移除重複的切換細節改指
+  `stt.md`；文件導覽與 glossary 的 OpenRouter 條目補入口。
+- README 兩版依「網路訪客視角」審查重整：開頭補與 Asterisk 內建 `Directory()` 的差異
+  定位；適用表新增授權行（AGPL 傳染性）與 userman gloss；系統需求表前移至適用表之後
+  （原在快速開始後，訪客投入部署才發現環境不符）；新增「先不上 PBX，本機看看」
+  （`demo.py`／`trace.py` 離線體驗，不需 PBX 與 API key）；STT 摘要去測試數字化
+  （改講性質，數字留在 `stt.md`）；已知限制全面白話化（旗標名下沉括號）。
+
 ## 2026-12-16
 
 ### Added
@@ -15,6 +45,12 @@
   `language=zh` 基線上的實撥結果（`cohere/transcribe-2` 淘汰、`microsoft/mai-transcribe-2.5`
   定案）、判準三條（短音熱區／中文同音詞可接受、跳外語即淘汰／聲學保真度為準）
   與新模型測試 SOP（冒煙→快篩 8 通→全場 19 通→更新表）。日後測新模型照表追加。
+- `stepfun/stepaudio-3-asr-max` 全場實測通過（17/18＋1 路徑漂移、目標皆正確；#15 首撥為
+  人工失誤重撥，不計模型帳）：26 輪零外語、零空轉錄、零幻覺，且是唯一聽對「阿明」本字的
+  模型（mai 同音 `阿门`／`阿民` 靠拼音層接住；cohere 不可用詞）。README 比較表新增其列與
+  「中文辨識度對照」逐字稿表：其餘難字 mai 與 stepfun 打平，mai 延遲快 2.4 倍，判定＝
+  高保真候選（mai 維持定案）；判準第 3 條同步改為「保真度首要、延遲次之、成本不構成因素」。
+  辨識度表與 2026-12-17 節的 realtime 欄位同批落地（repo 歷史上兩節描述同一 diff 的切面）。
 
 ### Changed
 
