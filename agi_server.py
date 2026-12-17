@@ -33,7 +33,13 @@ import threading
 from dataclasses import dataclass, field
 from typing import Callable
 
-from dialname.agi import AgiSession, make_result_handler, make_start_handler, run_session
+from dialname.agi import (
+    AgiSession,
+    SttLike,
+    make_result_handler,
+    make_start_handler,
+    run_session,
+)
 from dialname.core import Directory, load_directory
 from dialname.health import DEFAULT_HEALTH_PATH, SWEEP_INTERVAL, write_heartbeat
 from dialname.pbx_directory import (
@@ -43,9 +49,15 @@ from dialname.pbx_directory import (
     load_from_pbx,
     resolve_db_config,
 )
+from dialname.stt_client import make_stt_client
 from dialname.turns import TurnManager
 
 log = logging.getLogger("dialname.agi")
+
+STT_PROVIDERS = ("elevenlabs-realtime", "elevenlabs-batch", "openrouter")
+# 批次 STT 單次呼叫上限：AGI handler deadline 25 秒、OpenRouter 上游 60 秒，
+# 12 秒讓 `result` 一定在 deadline 前回來（逾時走 handle_turn 的 retry 語意）。
+BATCH_STT_TIMEOUT = 12.0
 
 
 @dataclass(frozen=True)
@@ -82,14 +94,14 @@ class Handler(socketserver.StreamRequestHandler):
             try:
                 run_session(session, handlers=current.handlers)
             except Exception:  # noqa: BLE001 — 連線層錯誤只記 log，不影響其他通話
-                log.exception("AGI session 失敗")
+                log.exception("AGI session failed")
 
         # settimeout 只包 socket I/O；result 可能卡在 transcript 等待，所以另外用 thread deadline。
         t = threading.Thread(target=worker, daemon=True)
         t.start()
         t.join(self.timeout)
         if t.is_alive():
-            log.error("AGI handler 超過 %s 秒，關閉連線（dialplan 應走 AGISTATUS 安全網）", self.timeout)
+            log.error("AGI handler exceeded %ss, closing connection (dialplan falls back via AGISTATUS)", self.timeout)
             try:
                 self.connection.close()
             except OSError:
@@ -128,12 +140,17 @@ class Sweeper(threading.Thread):
         self._halt.set()
 
 
-def make_current(directory: Directory, *, manager: TurnManager, log_dir: str) -> Current:
+def make_current(directory: Directory, *, manager: TurnManager, log_dir: str,
+                 stt: SttLike | None = None, stt_provider: str | None = None,
+                 stt_model: str | None = None) -> Current:
+    """`stt` 非 None＝批次模式：start 只登記、result 才轉錄（client 跨 session 共用）。"""
     return Current(
         directory=directory,
         handlers={
-            "start": make_start_handler(manager=manager),
-            "result": make_result_handler(manager=manager, directory=directory, log_dir=log_dir),
+            "start": make_start_handler(manager=manager, stream=stt is None),
+            "result": make_result_handler(manager=manager, directory=directory, log_dir=log_dir,
+                                          stt=stt, stt_provider=stt_provider,
+                                          stt_model=stt_model),
         },
     )
 
@@ -186,23 +203,55 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--logs", default="out/calls", help="逐輪 JSONL 目錄")
     ap.add_argument("--health", default=DEFAULT_HEALTH_PATH,
                     help=f"sweeper heartbeat（給 scripts/agi.sh status；預設 {DEFAULT_HEALTH_PATH}）")
+    ap.add_argument("--stt-provider", choices=STT_PROVIDERS, default="elevenlabs-realtime",
+                    help="STT 來源（預設 elevenlabs-realtime＝收音期間開 WS；批次＝result 整檔轉錄）")
+    ap.add_argument("--stt-model",
+                    help="批次 STT 模型（僅 elevenlabs-batch／openrouter；"
+                         "openrouter 無預設、必填，缺了拒絕啟動）")
     args = ap.parse_args(argv)
 
     if args.pbx_db and not args.source_directory:
-        ap.error("--pbx-db 需要 --source-directory <userman_directories.name>")
+        ap.error("--pbx-db requires --source-directory <userman_directories.name>")
     if args.source_directory and not args.pbx_db:
-        ap.error("--source-directory 僅適用 --pbx-db")
+        ap.error("--source-directory only applies with --pbx-db")
     if not args.pbx_db and (args.aliases or args.departments):
-        ap.error("--aliases／--departments 僅適用 --pbx-db")
+        ap.error("--aliases/--departments only apply with --pbx-db")
     if not args.pbx_db:
         args.directory = args.directory or "data/people.json"
+
+    batch = args.stt_provider != "elevenlabs-realtime"
+    # Realtime 的模型由 stt_realtime 寫死（scribe_v3_live），--stt-model 無處可去。
+    if args.stt_model and not batch:
+        ap.error("--stt-model only applies to batch providers (--stt-provider elevenlabs-batch/openrouter)")
+    # 啟動失敗＝拒絕啟動：key 缺了就不要收話，否則每一輪都只能落總機。
+    if args.stt_provider == "elevenlabs-batch" and not os.environ.get("ELEVENLABS_API_KEY"):
+        raise SystemExit("--stt-provider elevenlabs-batch requires ELEVENLABS_API_KEY"
+                         " (set it in .env or the environment)")
+    if args.stt_provider == "openrouter" and not os.environ.get("OPENROUTER_API_KEY"):
+        raise SystemExit("--stt-provider openrouter requires OPENROUTER_API_KEY"
+                         " (set it in .env or the environment)")
+    # openrouter 沒有預設模型（聚合器、模型矩陣會變）；不指定會靜默落在淘汰模型上。
+    if args.stt_provider == "openrouter" and not (args.stt_model or "").strip():
+        raise SystemExit("--stt-provider openrouter has no default model: set AGI_STT_MODEL"
+                         " in .env (e.g. microsoft/mai-transcribe-2.5)")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     host, _, port = args.listen.rpartition(":")
     if not host:
-        ap.error("--listen 需要 host:port")
+        ap.error("--listen needs host:port")
 
     manager = TurnManager()
+
+    # 批次 client 建一次、跨 session 共用（httpx.Client 可跨執行緒）；reload 只換名冊。
+    stt = None
+    stt_provider = None
+    if batch:
+        stt = make_stt_client(
+            "elevenlabs" if args.stt_provider == "elevenlabs-batch" else "openrouter",
+            model=args.stt_model,
+            timeout=BATCH_STT_TIMEOUT,
+        )
+        stt_provider = args.stt_provider
 
     if args.pbx_db:
         try:
@@ -220,16 +269,20 @@ def main(argv: list[str] | None = None) -> int:
                 departments_path=departments,
                 aliases_path=aliases,
             )
-            return make_current(directory, manager=manager, log_dir=args.logs)
+            return make_current(directory, manager=manager, log_dir=args.logs,
+                                stt=stt, stt_provider=stt_provider,
+                                stt_model=args.stt_model)
     else:
 
         def build() -> Current:
-            return make_current(load_directory(args.directory), manager=manager, log_dir=args.logs)
+            return make_current(load_directory(args.directory), manager=manager,
+                                log_dir=args.logs, stt=stt, stt_provider=stt_provider,
+                                stt_model=args.stt_model)
 
     try:
         current = build()   # 啟動失敗＝拒絕啟動（fail fast）
     except Exception as exc:  # noqa: BLE001
-        raise SystemExit(f"名冊載入失敗：{exc}") from exc
+        raise SystemExit(f"roster load failed: {exc}") from exc
 
     state = State(current=current, log_dir=args.logs, build=build)
     signal.signal(signal.SIGHUP, lambda *_: state.reload_requested.set())

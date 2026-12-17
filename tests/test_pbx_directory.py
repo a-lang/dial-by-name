@@ -93,13 +93,13 @@ def test_departments_errors_are_listed_together(tmp_path):
         pbx.load_departments(path)
     msg = str(exc.value)
     assert "Sales" in msg                      # 非法 dept_id
-    assert "name 不可為空" in msg
-    assert "dept_id 重複" in msg
-    assert "alias 'mis2' 同時屬於" in msg
+    assert "name must not be empty" in msg
+    assert "dept_id duplicated" in msg
+    assert "alias 'mis2' belongs to both" in msg
 
 
 def test_departments_missing_file_is_an_error(tmp_path):
-    with pytest.raises(ValueError, match="部門定義讀取失敗"):
+    with pytest.raises(ValueError, match="failed to read departments file"):
         pbx.load_departments(tmp_path / "nope.json")
 
 
@@ -115,8 +115,8 @@ def test_alias_orphans_are_all_reported(tmp_path):
             {"user_id": "12", "aliases": ["阿偉"]},
         ],
     )
-    assert "孤兒 alias user_id='99'" in msg
-    assert "孤兒 alias user_id='98'" in msg
+    assert "orphan alias user_id='99'" in msg
+    assert "orphan alias user_id='98'" in msg
     assert "阿偉" not in msg
 
 
@@ -128,7 +128,7 @@ def test_alias_duplicate_user_id_is_an_error(tmp_path):
             {"user_id": "12", "aliases": ["阿美"]},
         ],
     )
-    assert "user_id '12' 重複" in msg
+    assert "user_id '12' duplicated" in msg
 
 
 def test_alias_empty_or_whitespace_member_is_an_error(tmp_path):
@@ -139,18 +139,18 @@ def test_alias_empty_or_whitespace_member_is_an_error(tmp_path):
             {"user_id": "37", "aliases": ["  ", ""]},
         ],
     )
-    assert "aliases 至少要 1 個非空字串" in msg
-    assert "空字串或非字串" in msg
+    assert "aliases needs at least 1 non-empty string" in msg
+    assert "is empty or not a string" in msg
 
 
 def test_alias_control_character_is_an_error(tmp_path):
     msg = _alias_error(tmp_path, [{"user_id": "12", "aliases": ["小\t美"]}])
-    assert "含控制字元" in msg
+    assert "contains control characters" in msg
 
 
 def test_alias_source_directory_must_match_exactly(tmp_path):
     msg = _alias_error(tmp_path, [{"user_id": "12", "aliases": ["小美"]}], source="PBX Internal")
-    assert "'PBX Internal' 與名冊 'Test Directory' 不符" in msg
+    assert "'PBX Internal' does not match the roster's 'Test Directory'" in msg
 
 
 def test_alias_duplicate_alias_same_person_is_deduped(tmp_path):
@@ -235,7 +235,7 @@ def test_null_and_empty_names_are_skipped_with_warning(departments, caplog):
     assert [p.pid for p in people] == ["12"]
     for pid in ("8", "9", "10"):
         assert f"userman id={pid}" in caplog.text
-    assert "fname/lname 不全" in caplog.text
+    assert "incomplete fname/lname" in caplog.text
 
 
 def test_missing_extension_is_skipped_with_warning(departments, caplog):
@@ -243,11 +243,11 @@ def test_missing_extension_is_skipped_with_warning(departments, caplog):
     with caplog.at_level(logging.WARNING, logger="dialname.pbx"):
         people = pbx.build_people(SRC, users=users, departments=departments)
     assert [p.pid for p in people] == ["12"]
-    assert "userman id=20 displayname='2206': default_extension 空" in caplog.text
+    assert "userman id=20 displayname='2206': empty default_extension" in caplog.text
 
 
 def test_empty_roster_is_an_error(departments):
-    with pytest.raises(ValueError, match="名冊 0 人"):
+    with pytest.raises(ValueError, match="roster is empty"):
         pbx.build_people(SRC, users=[], departments=departments)
 
 
@@ -259,7 +259,7 @@ def test_unresolvable_departments_are_all_reported(departments):
     with pytest.raises(ValueError) as exc:
         pbx.build_people(SRC, users=users, departments=departments)
     msg = str(exc.value)
-    assert "person '1'" in msg and "不存在部" in msg
+    assert "person '1'" in msg and "不存在部" in msg and "matches no department" in msg
     assert "person '2'" in msg and "火星部" in msg
 
 
@@ -276,7 +276,7 @@ def test_aliases_are_merged_into_alias_keys(tmp_path, departments):
 
 
 def test_load_from_pbx_needs_users_or_db():
-    with pytest.raises(ValueError, match="需要 users 或 db"):
+    with pytest.raises(ValueError, match="needs either users or db"):
         pbx.load_from_pbx(SRC, departments_path=DEPARTMENTS_PATH)
 
 
@@ -349,7 +349,7 @@ def _state(build):
 
 def test_reload_failure_keeps_previous_index(caplog):
     def failing() -> agi_server.Current:
-        raise ValueError("aliases 驗證失敗：\n  - 孤兒 alias user_id='37'")
+        raise ValueError("aliases validation failed:\n  - orphan alias user_id='37'")
 
     state = _state(failing)
     old = state.current
@@ -357,7 +357,7 @@ def test_reload_failure_keeps_previous_index(caplog):
         assert agi_server.apply_reload(state) is False
     assert state.current is old
     assert "reload failed:" in caplog.text
-    assert "孤兒 alias user_id='37'" in caplog.text
+    assert "orphan alias user_id='37'" in caplog.text
     assert "keeping previous index" in caplog.text
 
 
@@ -405,7 +405,7 @@ def test_check_aliases_exit_code(tmp_path, monkeypatch, capsys, departments):
 
     assert module.main(["--source-directory", SRC, "--aliases", str(bad)]) == 1
     err = capsys.readouterr().err
-    assert "孤兒 alias user_id='99'" in err
+    assert "orphan alias user_id='99'" in err
 
     good = _write_aliases(tmp_path, {"source_directory": SRC, "aliases": [{"user_id": "12", "aliases": ["小美"]}]})
     assert module.main(["--source-directory", SRC, "--aliases", str(good)]) == 0

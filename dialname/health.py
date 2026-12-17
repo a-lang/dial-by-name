@@ -128,13 +128,13 @@ def describe_health(status: SweeperHealth, path: str | Path) -> str:
         return (f"sweeper: alive  age={status.age:.1f}s  active={status.active}"
                 f"  last_sweep={status.last_sweep}")
     if status.reason == "missing":
-        return f"sweeper: DEAD（找不到 heartbeat：{path}）"
+        return f"sweeper: DEAD (heartbeat not found: {path})"
     if status.reason == "stale":
-        return (f"sweeper: DEAD（heartbeat {status.age:.1f}s 前，超過 {HEARTBEAT_MAX_AGE:.0f}s；"
-                f"active={status.active}）")
+        return (f"sweeper: DEAD (heartbeat {status.age:.1f}s old, exceeds"
+                f" {HEARTBEAT_MAX_AGE:.0f}s; active={status.active})")
     if status.reason == "pid-mismatch":
-        return f"sweeper: DEAD（heartbeat 屬於別的行程：{path}）"
-    return f"sweeper: DEAD（heartbeat 無法解析：{path}）"
+        return f"sweeper: DEAD (heartbeat belongs to another process: {path})"
+    return f"sweeper: DEAD (heartbeat unparsable: {path})"
 
 
 def main(argv: list[str] | None = None) -> int:

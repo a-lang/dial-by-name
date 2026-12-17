@@ -8,7 +8,8 @@ FreePBX／Asterisk 的「說姓名 → 轉分機」Python 參考實作：拼音�
 - Linux、Python 3.11、`uv`。**統一用專案 `.venv`**；依賴唯一來源 `uv.lock`。
 - `uv run python -m pytest -q`
 - 文件連結：`uv run python scripts/check_docs_links.py`
-- API key（`ELEVENLABS_API_KEY`；userman 模式 `DBN_MYSQL_*`）放專案根目錄 `.env`：
+- API key（`ELEVENLABS_API_KEY`；OpenRouter provider 另需 `OPENROUTER_API_KEY`；userman 模式
+  `DBN_MYSQL_*`）放專案根目錄 `.env`：
   權限 600、不加 `export`、不入版控、不隨部署傳輸、不寫進指令歷史。
   key 沒設就停下來回報，不要改成假造回應。
 

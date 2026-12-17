@@ -23,7 +23,7 @@
 |---|---|---|
 | L0 | 342 題合成測資（`tests/test_eval_golden.py`） | 每次 `uv run python -m pytest -q` |
 | **L1** | **本文 20 通劇本＋3 個 `l1_only`**（`tests/test_call_script.py`／`scripts/calls.py check`） | 每次 `uv run python -m pytest -q`；改決策層後先跑 |
-| L2 | 音檔重播（`scripts/calls.py replay LOG [--keyterms] [--ab]`） | 換 STT 模型或要驗真實音質時；按需跑、不進 CI（需 key、有 API 成本）。**只適用你自行保留的音檔**：標準場次的 wav 已由 `result` 與 TTL sweeper 刪除，不能直接 replay |
+| L2 | 音檔重播（`scripts/calls.py replay LOG [--keyterms] [--ab] [--stt-provider …]`） | 換 STT 模型或要驗真實音質時；按需跑、不進 CI（需 key、有 API 成本）。**只適用你自行保留的音檔**：標準場次的 wav 已由 `result` 與 TTL sweeper 刪除，不能直接 replay |
 
 改 `dialname/core.py`、`dialname/decision.py`、`dialname/agi.py` 之後，先讓 L0＋L1 綠，再考慮撥電話。
 要撥的時候照 §2 逐通撥、照 §3 判。
@@ -192,8 +192,11 @@
 3. **拉回本機的場次日誌**（只拉日誌目錄；wav 不拉）：
 
    ```bash
-   scp -r asterisk@my-ipbx2025:/opt/dial-by-name/out/calls/test-YYYYMMDD out/calls/
+   scp -r root@my-ipbx2025:/opt/dial-by-name/out/calls/test-YYYYMMDD out/calls/
    ```
+
+   > `out/` 是 root 擁有（0770）：以 root 拉；asterisk 帳號讀不到（擁有權矩陣見
+   > [`deploy.md#account`](deploy.md#account)）。
 
    > **錄音檔即時刪除（隱私政策）**：`result` 與 TTL sweeper 在服務內就刪掉兩支 wav，
    > PBX 的 `recordings/` 沒有東西可拉，本步驟不拉 `recordings/`。場次目錄只放 JSONL；

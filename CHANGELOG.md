@@ -7,6 +7,117 @@
 
 純內部重構不必逐條列出；變更行為（決策、門檻、名冊）仍必須寫**改了什麼、為什麼、對指標的影響**。
 
+## 2026-12-17
+
+### Changed（行為變更）
+
+- **agi.log 訊息全面英文化**：log 訊息、啟動失敗（`SystemExit`／`ap.error`）與會進 log 的
+  例外訊息（名冊／aliases／部門驗證、STT 連線與批次 adapter、AGI 協議層、health 狀態行）
+  統一為英文——`agi.sh start` 以 `nohup 2>&1` 把 stderr 一併寫進 agi.log，故 argparse 與
+  例外訊息都在範圍內；`reload ok`／`roster:` 等 `agi.sh` grep 的關鍵字本來就是英文未動；
+  CLI 報表輸出（`calls.py compare` 等）、`agi.sh` 終端 echo 與原始碼註解維持中文不變。
+  測試斷言同步。
+- **`openrouter` provider 移除預設模型**：`AGI_STT_MODEL` 缺了**拒絕啟動**
+  （`agi_server` 啟動檢查＋`OpenRouterSttClient` 建構驗證雙層 fail-fast；`stt_batch`／
+  `calls.py replay` 入口同樣強制）。動機：OpenRouter 是聚合器、模型矩陣會變，首個
+  code 預設 `cohere/transcribe-2` 已被實撥淘汰——「切了 provider 忘設 model」原本
+  會**靜默落在淘汰模型上**，是最危險的配置；現在啟動日誌直接報錯。已照建議配置
+  （`openrouter`＋`AGI_STT_MODEL`）的部署零影響。`elevenlabs-batch` 維持 `scribe_v2`
+  預設不變。同步：`docs/stt.md`、`docs/deploy.md`、`agi.sh` 註解、CLI help。
+
+### Changed（回音事故診斷紀錄，非 code 變更——文件層的修正與同步）
+
+- **Realtime side-wav 的提示音回音污染**（三場分離實驗定案）：ATA＋DECT 話機在
+  iptel-to-iptel 路由下實撥 realtime，多數輪次（18/23）逐字稿被提示音尾巴污染
+  （`哪一位`／`哪个部门的` 逐字命中台詞＝hybrid 電氣回音；`我姓宁/林/名` 變體＝
+  DECT 聲學串音），實測造成 #3 misroute（2202≠2101，`silent_wrong` 違規）。
+  **機制**：`MixMonitor` 旁路收音窗口比 `Record` beep 早開約 0.3–0.5 秒，會捕獲
+  前一波播放經來話端返回的回音。**分離實驗**：同路由同話機下批次（Record 主檔）
+  乾淨；同路由改 Firefox Web SIP Phone（WebRTC AEC）後 realtime 亦乾淨且 18/18 全綠
+  （p50 231ms，`scribe_v3_live` 保真度最高——「阿明」「李佳蓉」逐字聽對）。
+  路由（iptel-to-iptel）除罪，病灶＝**side-wav 窗口 × 無 AEC 終端**。
+  **生產含意**：外線話務（PSTN／電信主幹／ATA/DECT）多屬無 AEC 類別，
+  **對外線來電的部署應使用批次 provider**（`Record` 主檔對任何終端免疫）；
+  realtime 保留給 Web SIP Phone 生態。已同步：`docs/dialplan.md`（已知限制新增回音段）、
+  兩份 README（比較表新增 realtime 基準列——含 ElevenLabs 定價 $0.22/小時——＋辨識度
+  對照新增欄位＋判準第四軸說明）、`docs/glossary.md` 新增 AEC 條目。
+- README 兩版移除「量測結果」章節：342 題合成指標的蒸餾複本——完整定義、消融與合成資料
+  警語本來就在 [`docs/evaluation.md`](docs/evaluation.md)，README 不再重複；無入站錨點。
+- STT 資訊整併：新增 [`docs/stt.md`](docs/stt.md) 為單一入口（三 provider 支援矩陣、
+  選模判準、實測比較表與辨識度對照、切換與部署語法、新模型測試 SOP）。README 兩版的
+  STT 章節縮為摘要＋指連結；`deploy.md`／`operations.md` 移除重複的切換細節改指
+  `stt.md`；文件導覽與 glossary 的 OpenRouter 條目補入口。
+- README 兩版依「網路訪客視角」審查重整：開頭補與 Asterisk 內建 `Directory()` 的差異
+  定位；適用表新增授權行（AGPL 傳染性）與 userman gloss；系統需求表前移至適用表之後
+  （原在快速開始後，訪客投入部署才發現環境不符）；新增「先不上 PBX，本機看看」
+  （`demo.py`／`trace.py` 離線體驗，不需 PBX 與 API key）；STT 摘要去測試數字化
+  （改講性質，數字留在 `stt.md`）；已知限制全面白話化（旗標名下沉括號）。
+
+## 2026-12-16
+
+### Added
+
+- `README.md`／`README.en.md` 新增「STT 模型實測比較」章節：OpenRouter 批次、
+  `language=zh` 基線上的實撥結果（`cohere/transcribe-2` 淘汰、`microsoft/mai-transcribe-2.5`
+  定案）、判準三條（短音熱區／中文同音詞可接受、跳外語即淘汰／聲學保真度為準）
+  與新模型測試 SOP（冒煙→快篩 8 通→全場 19 通→更新表）。日後測新模型照表追加。
+- `stepfun/stepaudio-3-asr-max` 全場實測通過（17/18＋1 路徑漂移、目標皆正確；#15 首撥為
+  人工失誤重撥，不計模型帳）：26 輪零外語、零空轉錄、零幻覺，且是唯一聽對「阿明」本字的
+  模型（mai 同音 `阿门`／`阿民` 靠拼音層接住；cohere 不可用詞）。README 比較表新增其列與
+  「中文辨識度對照」逐字稿表：其餘難字 mai 與 stepfun 打平，mai 延遲快 2.4 倍，判定＝
+  高保真候選（mai 維持定案）；判準第 3 條同步改為「保真度首要、延遲次之、成本不構成因素」。
+  辨識度表與 2026-12-17 節的 realtime 欄位同批落地（repo 歷史上兩節描述同一 diff 的切面）。
+
+### Changed
+
+- 部署帳號模型 `asterisk` → `root`（AGI 服務與部署樹管理**同帳號**，文件帳號＝服務帳號）。
+  動機：FreePBX 開機 `fwconsole chown` 對 `/var/lib/asterisk` 樹遞迴 `stripExecute()`，
+  uv 裝在該樹下（asterisk 家目錄）exec bit 會被拔——部署樹搬 `/opt` 已解決樹本身
+  （2026-12-10），但 uv 本體仍在轟炸範圍；服務與管理切 root 後 uv 落在 `/root`，
+  暴露自然消除。既有部署遷移：uv 複製 `/usr/local/bin`、`UV_PYTHON_INSTALL_DIR` 搬出
+  asterisk 家目錄、`chown -R root:root`（`recordings/` **除外**，維持 asterisk 可寫——
+  Asterisk daemon 的 `Record()`／`MixMonitor()` 寫入點，chown root＝錄音失敗）。
+  同步改：`docs/deploy.md`（前提表、帳號段擁有權矩陣、clone／權限步驟、遷移四步）、
+  `docs/operations.md`（systemd `User=root`、`.env` owner、啟停帳號）、
+  兩份 README 快速開始。對指標零影響（純部署面變更）。
+
+### Fixed
+
+- OpenRouter 批次 STT 補送 `language=zh`（multipart 從 `file`＋`model` 擴為三欄位）。
+  兩輪實撥證明不自報語言時，模型的自動偵測會把**短音**幻聽成跨語言同音詞：
+  「阿明」被 `cohere/transcribe-2` 轉成阿拉伯文 `آمين`、`microsoft/mai-transcribe-2.5`
+  轉成韓文 `아멘`（都是 "amen"）。ElevenLabs 兩路徑（realtime 的 `language_code=zh`、
+  批次的 `language="zh"`）本來就固定 zh，此次是把 OpenRouter 路徑補齊 parity。
+  注意：OpenRouter models API **沒有任何模型正式宣告** `language`（實測六個模型皆
+  200 接受、零 400），屬未文件化 passthrough；`language=None`／空字串可不送。
+  `keyterms`／`response_format` 維持不送。對指標的影響：修正 alias 情境
+  `alias-unique` 的 hangup 漏接（待實撥 #11 驗證），其餘決策路徑不變。
+
+## 2026-12-12
+
+### Added
+
+- STT provider／模型可切換（正式通話＋離線工具鏈）：
+  - `agi_server.py` `--stt-provider {elevenlabs-realtime,elevenlabs-batch,openrouter}`
+    （預設 `elevenlabs-realtime`，現行行為零變更）＋`--stt-model`；`.env` 的
+    `AGI_STT_PROVIDER`／`AGI_STT_MODEL` 經 `scripts/agi.sh` 轉傳（與 `AGI_PBX_DB` 同款，
+    回滾＝拿掉那行重啟）。批次 provider 缺對應 key → 拒絕啟動。
+  - 批次模式兩相協議：`start` 只登記 session（不開 WS），`result` 整檔轉錄後走既有
+    `handle_turn`——失敗語意零新發明（401→`hangup`、錯誤／空→`retry`、未預期→
+    `fallback`）。dialplan 不變；來電者在 processing 播音後多等轉錄時間（批次 HTTP
+    逾時 12 秒，低於 AGI handler 25 秒 deadline，上層仍有 `AGISTATUS` 安全網）。
+  - `dialname/stt_openrouter.py`：OpenRouter 批次 adapter（OpenAI 相容 multipart、
+    只送 `file`＋`model`——任何模型都吃的最小參數集、Bearer `OPENROUTER_API_KEY`；
+    401/403→`SttAuthError`、400→`SttRequestError`）；`make_stt_client()` 工廠；
+    `stt_batch.py`／`scripts/calls.py` 加 `--stt-provider`／`--stt-model`（OpenRouter
+    不支援 keyterms，警告後忽略）。換模型＝改 `AGI_STT_MODEL` 一行，查可用模型：
+    `curl -fsS https://openrouter.ai/api/v1/audio/transcriptions/models`。
+  - JSONL 逐輪記錄加 `stt.provider`／`stt.model`；批次輪次刻意不寫 `stream` 鍵，
+    `calls.py stats` 以此分類並輸出 per-provider 延遲行（實撥 A/B 的量測儀器）。
+  - 為什麼：不改程式即可 A/B 其他 ASR 供應商與模型，實撥品質證據直接餵後續決策。
+    L0 342 題與決策層不變（251→289 全綠，新增皆為 provider／批次模式測試；
+    `core.py`／`decision.py`／dialplan 零改動）。
+
 ## 2026-12-10
 
 ### Changed

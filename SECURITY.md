@@ -14,7 +14,7 @@
 
 | 資產 | 放哪裡 | 規則 |
 |---|---|---|
-| `ELEVENLABS_API_KEY`、`DBN_MYSQL_*` | 專案根目錄 `.env`（systemd `EnvironmentFile`） | 權限 `600`、**不入版控**、不隨部署傳輸、不寫進 shell 歷史 |
+| `ELEVENLABS_API_KEY`、`OPENROUTER_API_KEY`（僅 OpenRouter provider）、`DBN_MYSQL_*` | 專案根目錄 `.env`（systemd `EnvironmentFile`） | 權限 `600`、**不入版控**、不隨部署傳輸、不寫進 shell 歷史 |
 | `data/aliases.json`（小名，含真名） | sidecar | 權限 `600`、**不入版控**、不隨部署傳輸；範本 `data/aliases.example.json` 才是公開的 |
 | 逐人名音檔與 `manifest.json`（只在 `disclose_names=True` 的內線部署） | `/var/lib/asterisk/sounds/dbn/zh/` | 含姓名，與 wav 同權限、不對外 serve、不入版控 |
 | 通話日誌（`out/calls/*.jsonl`）與錄音（`recordings/`） | 本機 | 含逐字稿與決策，屬個資；不入版控、評測完即清 |

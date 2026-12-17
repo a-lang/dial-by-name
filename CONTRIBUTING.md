@@ -12,7 +12,8 @@ uv sync                      # 第一次或改過 pyproject.toml 之後
 uv sync --reinstall          # .venv 壞掉時重建套件與入口腳本
 ```
 
-API key：`ELEVENLABS_API_KEY`（userman 模式的 `DBN_MYSQL_*`）放**專案根目錄**的 `.env`，
+API key：`ELEVENLABS_API_KEY`（OpenRouter provider 另需 `OPENROUTER_API_KEY`；userman 模式的
+`DBN_MYSQL_*`）放**專案根目錄**的 `.env`，
 權限 `600`、不加 `export`、不入版控。離線工具不需要 key；`stt_batch.py` 與 L2 重播才需要。
 key 沒設就停下來回報，不要改成假造回應繼續。
 

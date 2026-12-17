@@ -129,7 +129,7 @@ def test_401_raises_auth_error_with_key_hint(tmp_path):
 
     msg = str(exc.value)
     assert "ELEVENLABS_API_KEY" in msg
-    assert "重試" in msg
+    assert "do not retry" in msg
     assert exc.value.status_code == 401
     assert isinstance(exc.value, SttError)
 

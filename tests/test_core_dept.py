@@ -134,7 +134,7 @@ def test_load_directory_rejects_bad_input(tmp_path):
             {"dept_id": "sales", "name": "客服部", "aliases": []},
         ]
     )
-    with pytest.raises(ValueError, match="重複"):
+    with pytest.raises(ValueError, match="duplicated"):
         load_directory(_write(tmp_path, dup_id))
 
     wrong_dir = _roster()
@@ -144,7 +144,7 @@ def test_load_directory_rejects_bad_input(tmp_path):
 
     unknown_dept = _roster()
     unknown_dept["people"][0]["dept"] = "不存在部"
-    with pytest.raises(ValueError, match="對不到任何部門"):
+    with pytest.raises(ValueError, match="matches no department"):
         load_directory(_write(tmp_path, unknown_dept))
 
 

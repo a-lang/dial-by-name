@@ -1077,22 +1077,22 @@ def load_directory(path: str | Path, source_directory: str | None = None) -> "Di
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     source = source_directory or data.get("source_directory")
     if not source:
-        raise ValueError("source_directory 未設定：無法確認名冊來源目錄")
+        raise ValueError("source_directory is not set: cannot verify the roster's source directory")
 
     departments = [Department(**row) for row in data["departments"]]
     seen_ids: set[str] = set()
     seen_names: set[str] = set()
     for d in departments:
         if not DEPT_ID_RE.fullmatch(d.dept_id or ""):
-            raise ValueError(f"department {d.name!r}: dept_id {d.dept_id!r} 不合 ^[a-z][a-z0-9_]*$")
+            raise ValueError(f"department {d.name!r}: dept_id {d.dept_id!r} does not match ^[a-z][a-z0-9_]*$")
         if d.dept_id in seen_ids:
-            raise ValueError(f"department dept_id 重複：{d.dept_id!r}")
+            raise ValueError(f"department dept_id duplicated: {d.dept_id!r}")
         seen_ids.add(d.dept_id)
         d.name = normalize(d.name)
         if not d.name:
-            raise ValueError(f"department {d.dept_id!r}: name 不可為空")
+            raise ValueError(f"department {d.dept_id!r}: name must not be empty")
         if d.name in seen_names:
-            raise ValueError(f"department name 重複：{d.name!r}")
+            raise ValueError(f"department name duplicated: {d.name!r}")
         seen_names.add(d.name)
 
     alias_owner: dict[str, str] = {}
@@ -1104,7 +1104,7 @@ def load_directory(path: str | Path, source_directory: str | None = None) -> "Di
             prev = alias_owner.get(key)
             if prev is not None and prev != d.dept_id:
                 raise ValueError(
-                    f"部門 alias {alias!r} 同時屬於 {prev!r} 與 {d.dept_id!r}"
+                    f"department alias {alias!r} belongs to both {prev!r} and {d.dept_id!r}"
                 )
             alias_owner[key] = d.dept_id
 
@@ -1114,13 +1114,13 @@ def load_directory(path: str | Path, source_directory: str | None = None) -> "Di
         if row.get("directory") != source:
             raise ValueError(
                 f"person {row.get('pid')!r}: directory {row.get('directory')!r} "
-                f"不符 source_directory {source!r}"
+                f"does not match source_directory {source!r}"
             )
         if not row.get("extension"):
-            raise ValueError(f"person {row.get('pid')!r}: extension 不可為空")
+            raise ValueError(f"person {row.get('pid')!r}: extension must not be empty")
         p = build_person(Person(**row))
         if p.pid in seen_pids:
-            raise ValueError(f"person pid 重複：{p.pid!r}")
+            raise ValueError(f"person pid duplicated: {p.pid!r}")
         seen_pids.add(p.pid)
         p.dept_id, p.dept_name = _resolve_department(p.dept, departments, p.pid)
         people.append(p)
@@ -1136,9 +1136,9 @@ def _resolve_department(
         return "", ""
     raw = raw.replace("部門", "").replace("單位", "")
     if not raw:
-        raise ValueError(f"person {pid!r}: dept {value!r} 只有『部門／單位』，無法解析")
+        raise ValueError(f"person {pid!r}: dept {value!r} contains only the generic word for department/unit; cannot resolve")
     for d in departments:
         for alias in (d.name, *d.aliases):
             if normalize(alias) == raw:
                 return d.dept_id, d.name
-    raise ValueError(f"person {pid!r}: dept {value!r} 對不到任何部門的 name/aliases")
+    raise ValueError(f"person {pid!r}: dept {value!r} matches no department's name/aliases")

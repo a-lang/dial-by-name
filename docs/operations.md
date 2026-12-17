@@ -10,6 +10,10 @@
 `scripts/agi.sh` 與 `.venv/bin/` 的 entry point 會直接失效；原因與條件見
 [`deploy.md#account`](deploy.md#account)。
 
+操作帳號＝**root**（部署樹管理與 AGI 服務同帳號）：本檔指令以 root 執行；
+`recordings/` 是唯一例外（asterisk 可寫，Asterisk daemon 寫入），擁有權矩陣見
+[`deploy.md#account`](deploy.md#account)。
+
 <a id="start"></a>
 ## 啟停：`scripts/agi.sh`
 
@@ -44,6 +48,11 @@ tail -n 5 out/agi.log   # 必須看到 roster: source='Test Directory' people=N 
   **systemd 不讀這個變數**——那條路的 `--directory` 寫在 unit 的 `ExecStart`。
 - userman 模式：`AGI_PBX_DB=1 AGI_SOURCE_DIRECTORY='<你的 directory 名>' scripts/agi.sh start`
   （`AGI_ALIASES`／`AGI_DEPARTMENTS` 可換路徑）；回滾＝拿掉 `AGI_PBX_DB` 重啟。
+- 換 STT provider／模型（正式通話）：`.env` 設 `AGI_STT_PROVIDER`＋`AGI_STT_MODEL`
+  （openrouter 必填、缺了拒絕啟動；elevenlabs-batch 可選、預設 `scribe_v2`），
+  `scripts/agi.sh restart`；回滾＝拿掉那行重啟。矩陣與定案建議見 [`stt.md`](stt.md)。
+  批次模式來電者在 processing 播音後多等轉錄時間；實撥場次用
+  `scripts/calls.py stats` 的 `stt.provider` 行判讀延遲。
 - 名冊旗標（手動與 systemd 的 `ExecStart` 同一組）：
   `--pbx-db --source-directory '<你的 directory 名>' --aliases data/aliases.json --departments data/departments.json`。
 - `.env` 存在會自動 source（值會蓋掉 inline 環境變數）：key 不進指令行、不進 shell 歷史；
@@ -80,8 +89,8 @@ jsonl: 2026-11-26T09:59:58+08:00  /opt/dial-by-name/out/calls/20261126.jsonl
 <a id="roster"></a>
 ## 人員異動（6 步）
 
-1. userman 改人／外部目錄同步：`sudo fwconsole userman --syncall --force`
-   （FreePBX 管理指令需 root；AD/LDAP 先拉進 DB）。userman 本身**不需要** Apply Config：
+1. userman 改人／外部目錄同步：`fwconsole userman --syncall --force`
+   （root 操作；AD/LDAP 先拉進 DB）。userman 本身**不需要** Apply Config：
    姓名、部門、分機綁定只寫 `userman_users`，AGI 直接 SELECT。例外是同一批動到分機（Extensions，
    含 Quick Create 建的使用者）、queue、ring group、inbound route，或改了 `extensions_custom.conf`——
    那才需要 reload dialplan（`asterisk -rx 'dialplan reload'` 或 GUI 的 Apply Config），
@@ -119,8 +128,8 @@ After=network.target
 
 [Service]
 Type=simple
-User=asterisk
-Group=asterisk
+User=root
+Group=root
 WorkingDirectory=/opt/dial-by-name
 EnvironmentFile=/opt/dial-by-name/.env
 ExecStart=/opt/dial-by-name/.venv/bin/python agi_server.py \
@@ -146,7 +155,7 @@ grep "roster: source" out/agi.log | tail -1    # 金絲雀：people=N
 
 注意事項：
 
-- `EnvironmentFile` 只為 `ELEVENLABS_API_KEY`（`.env` 權限 600、owner asterisk）；
+- `EnvironmentFile` 只為 `ELEVENLABS_API_KEY`（`.env` 權限 600、owner root）；
   名冊模式由 `ExecStart` 的 flag 決定，`AGI_*` 環境變數是 wrapper 專用。
 - `ExecReload` SIGHUP＝只換名冊；**改程式碼仍需 restart**（新進程）。
 - `Restart=on-failure` 是對無聲死亡的防護，不是萬靈丹——systemd 模式的權威是

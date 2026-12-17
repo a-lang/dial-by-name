@@ -150,8 +150,13 @@ class TurnManager:
 
     # -- 生命週期 -----------------------------------------------------------
     def start(self, call_id: str, seq: str | int, side_wav: str | Path,
-              record_wav: str | Path | None = None) -> TurnSession:
-        """登記兩檔並背景起 worker；立刻返回，永不拋例外（閘滿／失敗＝stub）。"""
+              record_wav: str | Path | None = None, *, stream: bool = True) -> TurnSession:
+        """登記兩檔並背景起 worker；立刻返回，永不拋例外（閘滿／失敗＝stub）。
+
+        `stream=False`（批次 STT）：只登記 session——並發閘、TTL／sweep、兩檔清理全部
+        照舊，但不起 worker、不連 WS；`final` 直接設起來表示「沒有 worker 要等」，
+        轉錄與決策由 `result` 自己做。
+        """
         side = Path(side_wav)
         record = Path(record_wav) if record_wav else record_path_for(side)
         session = TurnSession(
@@ -169,6 +174,9 @@ class TurnManager:
             self._abort(old, unlink=False)
         if session.stub:
             return session
+        if not stream:
+            session.final.set()
+            return session
 
         thread = threading.Thread(target=self._run, args=(session,), daemon=True,
                                   name=f"turn-{session.key}")
@@ -176,7 +184,7 @@ class TurnManager:
         try:
             thread.start()
         except Exception as exc:  # noqa: BLE001 — 起不了 worker 也不能讓 result 永遠等
-            log.warning("turn worker 起不來：%s（%s）", session.key, exc)
+            log.warning("turn worker failed to start: %s (%s)", session.key, exc)
             session.error = "internal"
             session.detail = str(exc)
             session.final.set()
@@ -227,7 +235,7 @@ class TurnManager:
                     pass
                 except OSError as exc:
                     # 隱私清理失敗要留痕，但不讓通話卡住
-                    log.warning("清理 wav 失敗：%s（%s）", path, exc)
+                    log.warning("failed to remove wav: %s (%s)", path, exc)
         session.final.set()
 
     def _elapsed_ms(self, session: TurnSession) -> int:
