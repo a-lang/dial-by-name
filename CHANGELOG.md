@@ -64,6 +64,22 @@
 - **Fixed：operations.md systemd 驗證步驟的殘留指令**：`grep "roster: source" out/agi.log`
   在 systemd 模式下無此檔（stderr 進 journald），改為 `journalctl -u dial-by-name-agi`。
 
+### Fixed（文件：全庫表述審閱修正）
+
+- **移除不可考的斷言與決策引註**：operations.md 拿掉「2026-11-25 裁定」（CHANGELOG 屬歷史
+  紀錄，不作決策依據），agi-protocol／dialplan 的同型裁定引註一併移除；README「回應最快、
+  辨識最準」改中性「回應快、辨識準」；architecture／dialplan「等待接近 0」改定性
+  「通常不需再等」；architecture「換 20 個姓氏」改示意「幾十個常見姓氏」；
+  decision-logic「遠比對姓名可靠」改「通常比對開放集合的姓名可靠」。
+- **補全與斷層收斂**：README 通話流程 `decide()` 補全六種動作（原漏 `retry`／`fallback`）；
+  快速開始結尾明示「dialplan 未貼上，撥入還不會進到本服務」；「旁路 wav」首現補
+  `MixMonitor` 說明、「金絲雀」補定義、「top-k」改白話。
+- **去重複**：operations.md 的 systemd pid 判定三處→刪注意事項重複條；`reload failed`
+  三處→人員異動第 4 步改指排障；`foreground` 語意與 code 註解逐字重複→只留背景模式資訊。
+- **口語句清理**：「就是這個」「長成什麼樣子」「輸出長相」「不是加分項」「萬靈丹」
+  「在它眼裡」「語意零新發明」「其實是」「貼上的話」「等於白給」「打平」改書面語；
+  CHANGELOG 既有歷史條目不回溯修改。
+
 ## 2026-12-16
 
 ### Added

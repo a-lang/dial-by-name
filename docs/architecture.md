@@ -70,7 +70,7 @@ flowchart TD
 
 **批次模式**（`AGI_STT_PROVIDER=elevenlabs-batch|openrouter`）：`start` 只登記 session
 （不開 WS，並發閘／TTL／兩檔清理照舊），`result` 進門才整檔轉錄——走同一個 `handle_turn`
-（401→`hangup`、錯誤／空→`retry`、未預期→`fallback`，語意零新發明）。代價：來電者在
+（401→`hangup`、錯誤／空→`retry`、未預期→`fallback`，失敗語意與 realtime 路徑完全一致）。代價：來電者在
 processing 播音後多等轉錄時間（HTTP 逾時 12 秒，低於 AGI handler 25 秒 deadline）；
 回滾＝拿掉 `AGI_STT_PROVIDER` 重啟。
 參數、回傳與 `Decision` → PBX 對映見 [`agi-protocol.md`](agi-protocol.md)。
@@ -120,7 +120,7 @@ label `dept_<id>` 與音檔尾碼 `dept-<id>`；中文部門名只進 log／payl
 
 <a id="privacy"></a>
 
-電話簿是「撥得到就能查」的服務。只要開口念出名字，就等於提供列舉介面——換 20 個姓氏
+電話簿是「撥得到就能查」的服務。只要開口念出名字，就等於提供列舉介面——換幾十個常見姓氏
 就能蒐集全公司名單。預設 `disclose_names=False` 下三條規則：
 
 | 規則 | 做法 |
@@ -180,4 +180,4 @@ tests/                     pytest：L0 golden、L1 劇本、AGI、Realtime、名
 - **決策層零外部呼叫**：`decide()` 沒有委派參數，`dialname/` 內沒有任何通往外部 API 的路徑；
   重開條件見 [`decision-logic.md`](decision-logic.md) §6。
 - **兩相而不是一相**：`start` 立即返回，收音期不等 AGI；Realtime 串流在收音同時跑，
-  常態輪的 transcript 在 `Record()` 結束前已 commit，`result` 的等待接近 0。
+  常態輪的 transcript 在 `Record()` 結束前已 commit，`result` 通常不需再等轉錄。

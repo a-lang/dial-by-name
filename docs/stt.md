@@ -76,7 +76,7 @@ WSS 直連、Firefox Web SIP Phone 收音，見 [`../CHANGELOG.md`](../CHANGELOG
 **realtime（`scribe_v3_live`）保真度最高**——「阿明」「李佳蓉」都逐字聽對，是唯一全對
 「蓉」的模型；代價是收音依賴來電端 AEC（見 §1）。批次三家中「阿明」是唯一的
 分水嶺——跨語言同音陷阱（amen）：stepfun 聽對本字、mai 同音詞靠拼音層兜底、cohere
-不可用詞出局；其餘難字 mai 與 stepfun 打平，mai 勝在延遲快 2.4 倍——mai 維持定案，
+不可用詞出局；其餘難字 mai 與 stepfun 表現持平，mai 勝在延遲快 2.4 倍——mai 維持定案，
 stepfun 列高保真候選（mai 日後出現不可用詞時的現成備援）。
 
 <a id="switch"></a>

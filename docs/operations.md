@@ -2,7 +2,7 @@
 
 本檔說明上線後的啟停、健康判定、名冊異動與故障處理。
 
-正式運行模式是**手動** `scripts/agi.sh`（2026-11-25 裁定不實裝 systemd）：**重開機不會自動起服務**，
+正式運行模式是**手動** `scripts/agi.sh`：**重開機不會自動起服務**，
 開機後要手動 `scripts/agi.sh start`。systemd 是選用路，見下節，兩者**不可同時跑**（port 衝突）。
 
 部署樹固定在 `/opt/dial-by-name`。**不要**搬回 `/var/lib/asterisk` 底下：那是 FreePBX web 帳號的
@@ -42,7 +42,7 @@ tail -n 5 out/agi.log   # 必須看到 roster: source='Test Directory' people=N 
 
 指令之外的語意：
 
-- `foreground`＝前景執行，Ctrl+C 停止、log 直接看；背景模式 PID 寫 `out/agi.pid`、log 寫 `out/agi.log`。
+- 背景模式 PID 寫 `out/agi.pid`、log 寫 `out/agi.log`。
 - 預設 listen `127.0.0.1:4573`；換埠 `AGI_LISTEN=127.0.0.1:4574 scripts/agi.sh start`。
 - 換名冊（臨時驗收）：`AGI_DIRECTORY=/path/to/roster.json scripts/agi.sh start`。
   **systemd 不讀這個變數**——那條路的 `--directory` 寫在 unit 的 `ExecStart`。
@@ -75,9 +75,9 @@ tail -n 5 out/agi.log   # 必須看到 roster: source='Test Directory' people=N 
 **systemd 模式請用 `systemctl status`**：systemd 不寫 `out/agi.pid`，`scripts/agi.sh status`
 在那條路上只剩 `jsonl:` 一行。
 
-`sweeper: DEAD` 不是加分項：sweeper 死掉時行程與 port 可能都還在，但過期 session 會永佔並發閘
+`sweeper: DEAD` 是硬性失效，不是可忽略的警告：sweeper 死掉時行程與 port 可能都還在，但過期 session 會永佔並發閘
 （4 個），之後新話務全落總機。`active` 是當下的 session 數，`jsonl:` 是最新一輪的 `ts`。
-`AGI_HEALTH` 可換 heartbeat 路徑（預設 `out/agi.health.json`）。輸出長相：
+`AGI_HEALTH` 可換 heartbeat 路徑（預設 `out/agi.health.json`）。輸出範例：
 
 ```text
 running: pid 4242  listen 127.0.0.1:4573
@@ -98,7 +98,7 @@ jsonl: 2026-11-26T09:59:58+08:00  /opt/dial-by-name/out/calls/20261126.jsonl
 2. 離職：同步刪掉 `data/aliases.json` 裡該 `user_id`（孤兒 alias 會讓 reload 永遠失敗）。
 3. `uv run scripts/check_aliases.py --source-directory '<你的 directory 名>'` 退出碼 0。
 4. `scripts/agi.sh reload` → 必須看到 `reload ok: people=N aliases=M (was K)`；
-   `reload failed` 時服務仍用舊索引，修好再 reload。進行中的 session 不重置。
+   `reload failed`＝服務仍在跑舊索引（排障見下面「日誌位置與排障入口」第 3 點）。
 5. `aliases.json`／`departments.json` 一律「寫暫存檔 → `mv` 取代」，避免半寫入碰上 HUP。
 6. 金絲雀：`tail -n 5 out/agi.log` 的 `people=N` 要等於變更後的人數。
 
@@ -158,13 +158,10 @@ sudo journalctl -u dial-by-name-agi --no-pager | grep "roster: source" | tail -1
 - `EnvironmentFile` 只為 `ELEVENLABS_API_KEY`（`.env` 權限 600、owner root）；
   名冊模式由 `ExecStart` 的 flag 決定，`AGI_*` 環境變數是 wrapper 專用。
 - `ExecReload` SIGHUP＝只換名冊；**改程式碼仍需 restart**（新進程）。
-- `Restart=on-failure` 是對無聲死亡的防護，不是萬靈丹——systemd 模式的權威是
+- `Restart=on-failure` 是對無聲死亡的防護，但**不能取代健康判定**——systemd 模式的權威是
   `systemctl status`，手動模式的權威是 `scripts/agi.sh status`。
-- `scripts/agi.sh status` 的 pid 判定讀 `out/agi.pid`（只有 `agi.sh start` 會寫）：
-  systemd 起的進程在它眼裡是 `stopped`，而且因為沒有 pid 檔，它**不判 sweeper**、只印 `jsonl:`；
-  systemd 模式的健康判定請用 `systemctl status`。
 - DB 連線走 `/etc/freepbx.conf` fallback；要唯讀帳號就補 `DBN_MYSQL_*` 四鍵到 `.env`。
-- 裝 systemd 前先 `scripts/agi.sh stop`；裝了之後不要再手動 `start`（兩邊搶 4573）。
+- 裝 systemd 前先 `scripts/agi.sh stop`；裝了之後不要再手動 `start`（兩者不可同時跑，port 衝突）。
 - `--source-directory` 是 unit 裡的死值：換 userman 目錄名要改 unit 或加 drop-in，再 `daemon-reload`。
 
 <a id="logs"></a>

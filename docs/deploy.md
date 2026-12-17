@@ -197,7 +197,7 @@ scp <你的音檔目錄>/*.wav root@<pbx>:/var/lib/asterisk/sounds/dbn/zh/
 asterisk -rx 'dialplan reload'
 ```
 
-（FreePBX GUI 貼上的話，按 GUI 的 Apply Config 亦可；`fwconsole` 需要 root，`asterisk -rx`
+（若透過 FreePBX GUI 貼上，按 GUI 的 Apply Config 亦可；`fwconsole` 需要 root，`asterisk -rx`
 以 asterisk 身分即可。）**不要**放進 `[from-internal-custom]`：它永遠被 include 進 `from-internal`，
 `exten => s` 會變成內部分機可撥。
 

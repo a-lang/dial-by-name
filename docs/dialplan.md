@@ -273,7 +273,7 @@ frames，再看 VAD partial，最後才是文字。**決定何時掛線的仍然
 | AGI 沒回應／超過 25 秒 | （無） | — | — | 總機 | dialplan（`AGISTATUS`） |
 
 **`auth` 與 `ws` 的判別**：記法以 [`agi-protocol.md#errors`](agi-protocol.md#errors) 的「STT 錯誤分類」為唯一來源
-（`stream.error`／`stream.detail` 與 2026-11-25 裁定）；行為面兩者一律
+（`stream.error`／`stream.detail` 分類維持現狀）；行為面兩者一律
 `fallback` → 總機。
 
 **判別訊號是 VAD partial，不是 frames**：旁路是 audiohook 連續串流，純靜音也會讓
@@ -283,7 +283,7 @@ frames，再看 VAD partial，最後才是文字。**決定何時掛線的仍然
 
 `Playback(processing)` 的位置不動，`result` 端總預算是 **3 秒**（`RESULT_TIMEOUT`），
 與 tailer／WS 的 EOF 收尾並行，不是串行疊加。常態輪的 transcript 在收音期已 commit，
-等待接近 0；沉默輪才會付一次「等不到 commit」的 3 秒。舊版「兩次 12 秒 timeout＝至少
+通常不需再等；沉默輪才會付一次「等不到 commit」的 3 秒。舊版「兩次 12 秒 timeout＝至少
 24 秒純等待」的描述作廢。
 
 三條語意（改動前先讀）：

@@ -15,7 +15,7 @@ A Chinese-language "say a name / department → extension" layer for [FreePBX](h
 
 | Scenario | Support |
 |---|---|
-| Speaking a Chinese name / department → extension on FreePBX | ✅ That's exactly this |
+| Speaking a Chinese name / department → extension on FreePBX | ✅ This project's target scenario |
 | Works right after cloning | ❌ Reference implementation; you must wire userman (FreePBX's user directory) / dialplan / the 19 sound files yourself |
 | English names, multiple languages | ❌ Chinese only for now |
 | Fully off-device voice | ⚠️ Only speech-to-text (STT) goes off-device (ElevenLabs; `.env` can switch to OpenRouter); decisions are 100% local |
@@ -38,10 +38,10 @@ A Chinese-language "say a name / department → extension" layer for [FreePBX](h
 
 ```
 1. dialplan plays welcome, Record() captures audio; AGI start registers the session and returns immediately
-2. dialplan plays processing, AGI result reads the tail of the bypass wav after capture ends
+2. dialplan plays processing, AGI result reads the tail of the bypass wav (the MixMonitor side recording) after capture ends
 3. AGI sends the WAV to STT → transcript (the only outbound hop; ElevenLabs Realtime, or a batch provider via `.env`)
-4. core normalizes, converts to pinyin and fuzzy sounds locally → narrows candidates (top-k, default 20)
-5. decide() returns route / route_dept / ask / hangup
+4. core normalizes, converts to pinyin and fuzzy sounds locally → narrows the roster to a few candidates (at most 20 enter the decision)
+5. decide() returns one of six actions: route / route_dept / ask / retry / fallback / hangup
 6. dialplan routes on DBN_*, plays the next prompt, or sends to the operator
 ```
 
@@ -56,7 +56,7 @@ the 40-person synthetic roster):
 
 ```bash
 uv run python demo.py       # fixed cases: transcript → normalize → candidates → decision, printed layer by layer
-uv run python trace.py "我要找业务部的汪伟"   # single-sentence debugging: see what one sentence looks like at each layer
+uv run python trace.py "我要找业务部的汪伟"   # single-sentence debugging: one sentence's intermediate results at each layer
 ```
 
 Once the output looks right, continue with the deployment below.
@@ -148,9 +148,12 @@ tail -n 5 out/agi.log
 ```
 
 Expect: `started pid <pid>  listen 127.0.0.1:4573` and
-`roster: source='…' people=N aliases=M departments=D`.
+`roster: source='…' people=N aliases=M departments=D`. This step is the canary: the
+`roster:` line in the log confirms the roster loaded correctly.
 
-In userman mode, `data/aliases.json`, pasting the dialplan and a smoke-test call are steps 5, 7 and 9 of [`deploy.md`](docs/deploy.md).
+The service is now running, but **calls do not reach it yet** — the dialplan is not pasted
+in. Three finishing steps live in [`deploy.md`](docs/deploy.md): `data/aliases.json` in
+userman mode (step 5), the dialplan snippet (step 7), and a smoke-test call (step 9).
 
 ## STT providers and models
 
@@ -162,8 +165,7 @@ Three STT providers are supported:
 
 The recommended configuration is `openrouter` + `microsoft/mai-transcribe-2.5`: it makes no
 assumptions about the caller's endpoint type; live-test results are in
-[`docs/stt.md`](docs/stt.md) (Chinese). `elevenlabs-realtime` is the fastest and most accurate
-among the models tested so far, but it needs
+[`docs/stt.md`](docs/stt.md) (Chinese). `elevenlabs-realtime` is fast and accurate, but it needs
 echo cancellation on the caller's endpoint — traditional handsets and outside lines don't
 have it, prompt echo can leak into recognition and even cause a wrong transfer, so **use a
 batch provider when answering outside lines**.

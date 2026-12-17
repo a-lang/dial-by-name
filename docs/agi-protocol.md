@@ -121,7 +121,7 @@ Decision(action, target, label, reason, speech: list[str], confidence, options)
 ElevenLabs Realtime 對壞 key 先在 WS 事件層送 `auth_error`（HTTP 已 101），程式記
 `stream.error=ws`／`stt_status=ws`，`stream.detail` 含 `auth_error`；握手層 401／403
 或缺少 `ELEVENLABS_API_KEY` 才記 `auth`。**兩者行為相同＝`fallback` → 總機**，差別只在
-JSONL 的 `stream.error`／`stream.detail`（2026-11-25 裁定維持現狀；電話層行為面摘要見
+JSONL 的 `stream.error`／`stream.detail`（分類維持現狀；電話層行為面摘要見
 [`dialplan.md`](dialplan.md) §3.9）。
 
 | `stt_status` | 觸發 | 決策 |

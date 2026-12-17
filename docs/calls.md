@@ -114,7 +114,7 @@
 ### 3.5 manual 兩通怎麼判
 
 - **#19 沉默**：第一次播 retry 提示音、第二次播 `goodbye` 後掛線（`DBN_TRIES` 整通上限 1，
-  `docs/dialplan.md` §3.9）。JSON 的 `expect` 寫 `hangup/stt-empty`：決策層每輪其實是
+  `docs/dialplan.md` §3.9）。JSON 的 `expect` 寫 `hangup/stt-empty`：決策層每輪實際上是
   `retry/stt-empty`，`hangup` 是**通話層的驗收目標**，由 dialplan 的 `DBN_TRIES` 決定；
   兩者都要對，不是「決策層自己掛線」。
 - **#20 按 0**：錄音期間按 0 → 總機。DTMF 由 dialplan 攔截，AGI 看不到；JSON 的

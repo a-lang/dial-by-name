@@ -15,7 +15,7 @@
 
 | 情境 | 支援程度 |
 |---|---|
-| FreePBX 上「講中文名字／部門 → 分機」 | ✅ 就是這個 |
+| FreePBX 上「講中文名字／部門 → 分機」 | ✅ 本專案的目標情境 |
 | clone 完就能用 | ❌ 參考實作；userman（FreePBX 使用者目錄）／dialplan／19 支音檔要自己接 |
 | 英文姓名、多語系 | ❌ 目前只做中文 |
 | 語音完全不外送 | ⚠️ 只有語音轉文字（STT）外送（ElevenLabs；`.env` 可切 OpenRouter）；決策 100% 本地 |
@@ -38,10 +38,10 @@
 
 ```
 1. dialplan 播 welcome、Record() 收音；AGI start 登記 session 後立即返回
-2. dialplan 播 processing，AGI result 讀收音結束後的旁路 wav 尾段
+2. dialplan 播 processing，AGI result 讀收音結束後的旁路 wav（`MixMonitor` 邊錄副本）尾段
 3. AGI 把 WAV 送 STT → 逐字稿（唯一外送；ElevenLabs Realtime，`.env` 可切批次 provider）
-4. core 在本機做正規化、拼音、模糊音 → 候選收斂（top-k，預設 20）
-5. decide() 給出 route／route_dept／ask／hangup
+4. core 在本機做正規化、拼音、模糊音 → 把名冊縮到少數候選（最多保留 20 人進入決策）
+5. decide() 給出六種動作：route／route_dept／ask／retry／fallback／hangup
 6. dialplan 依 DBN_* 轉接、播下一句或送總機
 ```
 
@@ -58,7 +58,7 @@
 
 ```bash
 uv run python demo.py       # 固定案例：逐字稿 → 正規化 → 候選 → 決策，一層層印出來
-uv run python trace.py "我要找业务部的汪伟"   # 單句除錯：看一句話在每一層長成什麼樣子
+uv run python trace.py "我要找业务部的汪伟"   # 單句除錯：顯示一句話經每層處理後的中間結果
 ```
 
 輸出符合預期後，再繼續部署。
@@ -144,9 +144,12 @@ tail -n 5 out/agi.log
 ```
 
 預期：`started pid <pid>  listen 127.0.0.1:4573` 與
-`roster: source='…' people=N aliases=M departments=D`。
+`roster: source='…' people=N aliases=M departments=D`。這步即「金絲雀」：以 log 的
+`roster:` 行確認名冊載入無誤。
 
-userman 模式的 `data/aliases.json`、dialplan 貼上與冒煙撥號是 [`deploy.md`](docs/deploy.md) 的第 5、7、9 步。
+到這裡服務已啟動，但**撥入還不會進到本服務**——dialplan 尚未貼上。收尾三步都在
+[`deploy.md`](docs/deploy.md)：userman 模式的 `data/aliases.json`（第 5 步）、dialplan 片段
+（第 7 步）、冒煙撥話（第 9 步）。
 
 ## STT 模型與 provider
 
@@ -158,7 +161,7 @@ userman 模式的 `data/aliases.json`、dialplan 貼上與冒煙撥號是 [`depl
 
 **建議配置＝`openrouter`＋`microsoft/mai-transcribe-2.5`**：對終端類型零假設，實測見
 [`docs/stt.md`](docs/stt.md)。
-`elevenlabs-realtime` 在實測模型中回應最快、辨識最準，但需要來電端具備回音消除——傳統話機與外線
+`elevenlabs-realtime` 回應快、辨識準，但需要來電端具備回音消除——傳統話機與外線
 沒有，提示音回音會混入辨識甚至轉錯分機，因此**接聽外線時應使用批次 provider**。
 
 支援矩陣、實測比較表、辨識度逐字稿對照、切換語法與測試新模型的 SOP，
