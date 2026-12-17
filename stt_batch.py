@@ -23,7 +23,7 @@
 選項
 ----
     --stt-provider NAME    elevenlabs（預設）或 openrouter
-    --stt-model SLUG       覆寫 provider 的預設模型（elevenlabs: scribe_v2；openrouter: cohere/transcribe-2）
+    --stt-model SLUG       批次模型（elevenlabs: 預設 scribe_v2；openrouter: 無預設，必填）
     --fake                 不呼叫 API：transcript = truth_text、cer=0.0、lang=null（零成本驗流程）
     --keyterms FILE        一行一個詞（UTF-8）
     --keyterms-from PATH   從名冊生成姓名＋部門名＋別名（去重保序；與 --keyterms 互斥）
@@ -166,7 +166,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="名冊詞彙樣式：sc 轉簡體、tc 保留繁體（預設 tc，只在 --keyterms-from 時有意義）")
     ap.add_argument("--stt-provider", choices=("elevenlabs", "openrouter"), default="elevenlabs",
                     help="批次 STT provider（預設 elevenlabs）")
-    ap.add_argument("--stt-model", help="覆寫 provider 的預設模型 slug")
+    ap.add_argument("--stt-model",
+                    help="批次模型 slug（elevenlabs: 預設 scribe_v2；openrouter: 無預設、必填）")
     ap.add_argument("--fake", action="store_true", help="不呼叫 API：transcript = truth_text、cer=0.0、lang=null")
     ap.add_argument("--limit", type=int, help="只處理前 N 筆")
     args = ap.parse_args(argv)

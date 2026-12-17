@@ -33,11 +33,20 @@ def test_openrouter_missing_key_message(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
 
     with pytest.raises(SystemExit) as exc:
-        stt_batch.main(["--audio", str(_wav(tmp_path)), "--stt-provider", "openrouter"])
+        stt_batch.main(["--audio", str(_wav(tmp_path)), "--stt-provider", "openrouter",
+                        "--stt-model", "m/x"])
 
     msg = str(exc.value)
     assert "OPENROUTER_API_KEY" in msg
     assert "ELEVENLABS_API_KEY" not in msg
+
+
+def test_openrouter_missing_model_message(tmp_path, monkeypatch):
+    """openrouter 沒有預設模型：沒給 --stt-model 要講清楚，不是靜默落淘汰模型。"""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+
+    with pytest.raises(ValueError, match="沒有預設模型"):
+        stt_batch.main(["--audio", str(_wav(tmp_path)), "--stt-provider", "openrouter"])
 
 
 def test_elevenlabs_missing_key_message(tmp_path, monkeypatch):

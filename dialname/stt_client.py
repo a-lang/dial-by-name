@@ -128,13 +128,13 @@ def make_stt_client(provider: str, *, model: str | None = None,
     if provider == "elevenlabs":
         return SttClient(model=model or DEFAULT_MODEL, keyterms=keyterms, **kwargs)
     if provider == "openrouter":
-        from .stt_openrouter import DEFAULT_MODEL as OPENROUTER_DEFAULT_MODEL
         from .stt_openrouter import OpenRouterSttClient
 
         # OpenRouter 各模型的參數支援不一致；keyterms 不是通用欄位，送了可能 400。
+        # 沒有預設模型：model 必須顯式給（client 建構子缺 model 會 raise）。
         if keyterms:
             print("警告：OpenRouter 模型不支援 keyterms，已忽略。", file=sys.stderr)
-        return OpenRouterSttClient(model=model or OPENROUTER_DEFAULT_MODEL, **kwargs)
+        return OpenRouterSttClient(model=model, **kwargs)
     raise ValueError(
         f"未知 STT provider：{provider!r}（合法值：elevenlabs、openrouter）"
     )

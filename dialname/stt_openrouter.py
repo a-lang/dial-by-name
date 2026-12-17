@@ -16,6 +16,10 @@ OpenRouter 走 OpenAI 相容的 `POST /api/v1/audio/transcriptions`：multipart 
 `cohere/transcribe-2` 不能帶 keyterms，帶了直接 400），多送等於把 provider 的
 模型矩陣寫進 client。
 
+**沒有預設模型**：OpenRouter 是聚合器、模型矩陣會變（首個 code 預設 `cohere/transcribe-2`
+已被實撥淘汰），不指定的後果是靜默落在淘汰模型上——建構子與啟動層都強制顯式指定
+（`agi_server` 缺 `AGI_STT_MODEL` 拒絕啟動）。
+
 金鑰只從建構子參數或 `OPENROUTER_API_KEY` 讀，不落地到任何檔案。
 `httpx` 只在真的要打 API 時才 import（建構子注入 http 的路徑不需要它）。
 
@@ -34,7 +38,6 @@ from pathlib import Path
 from .stt_client import SttAuthError, SttError, SttRequestError, Transcript
 
 API_URL = "https://openrouter.ai/api/v1/audio/transcriptions"
-DEFAULT_MODEL = "cohere/transcribe-2"
 
 
 def _error_for_response(r) -> SttError:
@@ -50,7 +53,7 @@ def _error_for_response(r) -> SttError:
     if status == 400:
         return SttRequestError(
             f"STT 請求參數被拒（{detail}）。本 adapter 送 file、model 與 language；"
-            "確認音檔格式（cohere/transcribe-2 只吃 WAV）、model slug 是否正確，"
+            "確認音檔格式（本 adapter 送 audio/wav）、model slug 是否正確，"
             "或該模型是否接受 language 欄位。",
             status_code=status,
         )
@@ -58,9 +61,15 @@ def _error_for_response(r) -> SttError:
 
 
 class OpenRouterSttClient:
-    def __init__(self, api_key: str | None = None, model: str = DEFAULT_MODEL,
+    def __init__(self, api_key: str | None = None, model: str | None = None,
                  language: str | None = "zh", timeout: float = 120.0, http=None):
         self.api_key = api_key or os.environ.get("OPENROUTER_API_KEY")
+        if not (model or "").strip():
+            raise ValueError(
+                "openrouter 沒有預設模型：必須明確指定 model"
+                "（--stt-model／.env 的 AGI_STT_MODEL，"
+                "例如 microsoft/mai-transcribe-2.5）"
+            )
         self.model = model
         self.language = language or None    # None／空字串＝不送
         self.timeout = timeout

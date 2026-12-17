@@ -336,12 +336,30 @@ def test_replay_openrouter_without_key_stops(tmp_path, directory, monkeypatch, c
     monkeypatch.setattr(calls, "ENV_PATH", tmp_path / "no-such.env")
     monkeypatch.setattr(calls, "REPLAY_DIR", tmp_path / "out")
 
-    code = calls.main(["replay", str(log), "--stt-provider", "openrouter"])
+    code = calls.main(["replay", str(log), "--stt-provider", "openrouter",
+                       "--stt-model", "cohere/transcribe-2"])
 
     captured = capsys.readouterr()
     assert code == 2
     assert "OPENROUTER_API_KEY 未設定" in captured.err
     assert "ELEVENLABS_API_KEY" not in captured.err
+    assert not (tmp_path / "out").exists()
+
+
+def test_replay_openrouter_without_model_stops(tmp_path, directory, monkeypatch, capsys):
+    """openrouter 無預設模型：缺 --stt-model 要乾淨一行＋exit 2，不是 traceback。"""
+    log = tmp_path / "session" / "20261119.jsonl"
+    build_session(log)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    monkeypatch.setattr(calls, "ENV_PATH", tmp_path / "no-such.env")
+    monkeypatch.setattr(calls, "REPLAY_DIR", tmp_path / "out")
+
+    code = calls.main(["replay", str(log), "--stt-provider", "openrouter"])
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "沒有預設模型" in captured.err
+    assert "--stt-model" in captured.err
     assert not (tmp_path / "out").exists()
 
 

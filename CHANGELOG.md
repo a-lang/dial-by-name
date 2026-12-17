@@ -9,6 +9,16 @@
 
 ## 2026-12-17
 
+### Changed（行為變更）
+
+- **`openrouter` provider 移除預設模型**：`AGI_STT_MODEL` 缺了**拒絕啟動**
+  （`agi_server` 啟動檢查＋`OpenRouterSttClient` 建構驗證雙層 fail-fast；`stt_batch`／
+  `calls.py replay` 入口同樣強制）。動機：OpenRouter 是聚合器、模型矩陣會變，首個
+  code 預設 `cohere/transcribe-2` 已被實撥淘汰——「切了 provider 忘設 model」原本
+  會**靜默落在淘汰模型上**，是最危險的配置；現在啟動日誌直接報錯。已照建議配置
+  （`openrouter`＋`AGI_STT_MODEL`）的部署零影響。`elevenlabs-batch` 維持 `scribe_v2`
+  預設不變。同步：`docs/stt.md`、`docs/deploy.md`、`agi.sh` 註解、CLI help。
+
 ### Changed（回音事故診斷紀錄，非 code 變更——文件層的修正與同步）
 
 - **Realtime side-wav 的提示音回音污染**（三場分離實驗定案）：ATA＋DECT 話機在

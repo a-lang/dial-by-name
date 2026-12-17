@@ -23,7 +23,7 @@ from dialname.stt_client import (
     Transcript,
     make_stt_client,
 )
-from dialname.stt_openrouter import DEFAULT_MODEL, OpenRouterSttClient
+from dialname.stt_openrouter import OpenRouterSttClient
 
 
 class FakeResp:
@@ -73,7 +73,7 @@ def test_transcribe_sends_minimal_multipart(tmp_path):
         return httpx.Response(200, json={"text": "我要找王偉麻煩一下", "usage": {}})
 
     http = httpx.Client(transport=httpx.MockTransport(handler))
-    out = OpenRouterSttClient(api_key="k", http=http).transcribe(wav)
+    out = OpenRouterSttClient(api_key="k", model="m/x", http=http).transcribe(wav)
 
     assert isinstance(out, Transcript)
     assert out.text == "我要找王偉麻煩一下"
@@ -87,7 +87,7 @@ def test_transcribe_sends_minimal_multipart(tmp_path):
     single = dict(fields)
     # 最小集＋language=zh：keyterms／response_format 一律不送（模型不支援就 400）。
     assert sorted(names) == ["file", "language", "model"]
-    assert single["model"] == "cohere/transcribe-2"
+    assert single["model"] == "m/x"
     assert single["language"] == "zh"
     assert single["file"] == "RIFF0000WAVE"
     assert 'filename="a.wav"' in seen["body"]
@@ -106,19 +106,21 @@ def test_language_empty_omits_field(tmp_path):
             return httpx.Response(200, json={"text": "王偉"})
 
         http = httpx.Client(transport=httpx.MockTransport(handler))
-        OpenRouterSttClient(api_key="k", language=lang, http=http).transcribe(wav)
+        OpenRouterSttClient(api_key="k", model="m/x", language=lang, http=http).transcribe(wav)
 
         fields = _multipart_fields(seen["content_type"], seen["body"])
         assert sorted(name for name, _ in fields) == ["file", "model"]
 
 
-def test_default_model_is_cohere_transcribe_2():
-    c = OpenRouterSttClient(api_key="k", http=object())
-    assert DEFAULT_MODEL == "cohere/transcribe-2"
-    assert c.model == "cohere/transcribe-2"
+def test_no_default_model_requires_explicit():
+    """openrouter 沒有預設模型：缺 model 建構即 raise（不指定會靜默落在淘汰模型上）。"""
+    for bad in (None, ""):
+        with pytest.raises(ValueError, match="沒有預設模型"):
+            OpenRouterSttClient(api_key="k", model=bad, http=object())
     # language 預設 zh：與 stt_realtime（language_code=zh）、stt_client（language="zh"）同值。
+    c = OpenRouterSttClient(api_key="k", model="microsoft/mai-transcribe-2.5", http=object())
+    assert c.model == "microsoft/mai-transcribe-2.5"
     assert c.language == "zh"
-
 
 def test_uses_env_var_when_api_key_not_passed(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "env-key")
@@ -126,7 +128,7 @@ def test_uses_env_var_when_api_key_not_passed(tmp_path, monkeypatch):
     wav.write_bytes(b"RIFF")
     http = FakeHttp()
 
-    OpenRouterSttClient(http=http).transcribe(wav)
+    OpenRouterSttClient(model="m/x", http=http).transcribe(wav)
 
     assert http.calls[0]["headers"]["Authorization"] == "Bearer env-key"
 
@@ -135,7 +137,7 @@ def test_response_maps_text_and_raw(tmp_path):
     wav = tmp_path / "a.wav"
     wav.write_bytes(b"RIFF")
     body = {"text": "王偉", "usage": {"seconds": 1.2}}
-    out = OpenRouterSttClient(api_key="k", http=FakeHttp(FakeResp(body))).transcribe(wav)
+    out = OpenRouterSttClient(api_key="k", model="m/x", http=FakeHttp(FakeResp(body))).transcribe(wav)
 
     assert out.text == "王偉"
     assert out.language is None
@@ -147,7 +149,7 @@ def test_401_raises_auth_error_with_key_hint(tmp_path):
     wav = tmp_path / "a.wav"
     wav.write_bytes(b"RIFF")
     resp = FakeResp({"error": "invalid key"}, status_code=401, text='{"error":"invalid key"}')
-    c = OpenRouterSttClient(api_key="bad", http=FakeHttp(resp))
+    c = OpenRouterSttClient(api_key="bad", model="m/x", http=FakeHttp(resp))
 
     with pytest.raises(SttAuthError) as exc:
         c.transcribe(wav)
@@ -165,7 +167,7 @@ def test_403_is_auth_error(tmp_path):
     resp = FakeResp({"error": "forbidden"}, status_code=403, text='{"error":"forbidden"}')
 
     with pytest.raises(SttAuthError) as exc:
-        OpenRouterSttClient(api_key="k", http=FakeHttp(resp)).transcribe(wav)
+        OpenRouterSttClient(api_key="k", model="m/x", http=FakeHttp(resp)).transcribe(wav)
 
     assert exc.value.status_code == 403
     assert "OPENROUTER_API_KEY" in str(exc.value)
@@ -175,7 +177,7 @@ def test_400_raises_request_error(tmp_path):
     wav = tmp_path / "a.wav"
     wav.write_bytes(b"RIFF")
     resp = FakeResp({"error": "unsupported param"}, status_code=400, text="unsupported param")
-    c = OpenRouterSttClient(api_key="k", http=FakeHttp(resp))
+    c = OpenRouterSttClient(api_key="k", model="m/x", http=FakeHttp(resp))
 
     with pytest.raises(SttRequestError) as exc:
         c.transcribe(wav)
@@ -187,7 +189,7 @@ def test_400_raises_request_error(tmp_path):
 def test_500_keeps_body_snippet(tmp_path):
     wav = tmp_path / "a.wav"
     wav.write_bytes(b"RIFF")
-    c = OpenRouterSttClient(api_key="k", http=FakeHttp(FakeResp({}, status_code=500,
+    c = OpenRouterSttClient(api_key="k", model="m/x", http=FakeHttp(FakeResp({}, status_code=500,
                                                                text="upstream boom")))
 
     with pytest.raises(SttError) as exc:
@@ -201,7 +203,7 @@ def test_httpx_not_imported_when_http_injected():
     """`http=` 注入時不得 import httpx（與 `stt_client` 同款的 lazy import）。"""
     code = (
         "import sys; from dialname.stt_openrouter import OpenRouterSttClient;"
-        "OpenRouterSttClient(api_key='k', http=object());"
+        "OpenRouterSttClient(api_key='k', model='m/x', http=object());"
         "print('httpx' in sys.modules)"
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
@@ -230,7 +232,7 @@ def test_factory_openrouter_ignores_keyterms_with_warning(tmp_path, capsys):
     wav = tmp_path / "a.wav"
     wav.write_bytes(b"RIFF")
     http = FakeHttp()
-    c = make_stt_client("openrouter", keyterms=["王偉", "業務部"], http=http)
+    c = make_stt_client("openrouter", model="m/x", keyterms=["王偉", "業務部"], http=http)
     c.transcribe(wav)
 
     assert "keyterms" not in http.calls[0]["data"]

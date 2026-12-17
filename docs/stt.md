@@ -15,7 +15,7 @@
 |---|---|---|---|---|---|
 | `elevenlabs-realtime`（不設＝預設） | 串流：`start` 開 WS 邊收邊轉 | `scribe_v3_live`（寫死在 `stt_realtime.py`，`AGI_STT_MODEL` 無效） | `ELEVENLABS_API_KEY` | `MixMonitor` 旁路 side wav | ✗ 依賴來電端 AEC |
 | `elevenlabs-batch` | 批次：`result` 進門整檔轉錄 | `scribe_v2`（code 預設，`AGI_STT_MODEL` 可換） | `ELEVENLABS_API_KEY` | `Record` 主檔 | ✓ 任何終端 |
-| `openrouter` | 批次：`result` 進門整檔轉錄 | `cohere/transcribe-2`（code 預設，**已淘汰**——切換必須連帶設 `AGI_STT_MODEL`） | `OPENROUTER_API_KEY` | `Record` 主檔 | ✓ 任何終端 |
+| `openrouter` | 批次：`result` 進門整檔轉錄 | **無預設**——`.env` 必須設 `AGI_STT_MODEL`，缺了拒絕啟動（曾為已淘汰的 `cohere/transcribe-2`，2026-12-17 移除） | `OPENROUTER_API_KEY` | `Record` 主檔 | ✓ 任何終端 |
 
 - **三條路徑都綁定 `language=zh`**（realtime 的 WS `language_code`、兩個批次的 multipart
   `language`／`language_code`），內建於 code、非 `.env` 選項——沒有它，模型的語言自動偵測
@@ -105,8 +105,9 @@ AGI_STT_PROVIDER=elevenlabs-realtime
 
 - 金鑰 fail-fast：`elevenlabs-*` 檢查 `ELEVENLABS_API_KEY`、`openrouter` 檢查
   `OPENROUTER_API_KEY`（缺了拒絕啟動）；只檢查所選 provider 對應的 key。
-- `openrouter` 的 code 預設模型是已淘汰的 `cohere/transcribe-2`——切 `openrouter`
-  **必須**連帶設 `AGI_STT_MODEL`（定案：`microsoft/mai-transcribe-2.5`）。
+- `openrouter` **沒有預設模型**：`AGI_STT_MODEL` 缺了同樣拒絕啟動——聚合器的模型
+  矩陣會變（首個預設 `cohere/transcribe-2` 已被實撥淘汰），靜默 fallback 的風險
+  大於強制顯式。定案：`microsoft/mai-transcribe-2.5`。
 - `elevenlabs-batch` 的模型可用 `AGI_STT_MODEL` 換（code 預設 `scribe_v2`），
   未實撥驗收——參照 §4 SOP 測過再上正式話務。
 - OpenRouter 可用模型查詢（免 key）：

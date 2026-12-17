@@ -206,7 +206,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--stt-provider", choices=STT_PROVIDERS, default="elevenlabs-realtime",
                     help="STT 來源（預設 elevenlabs-realtime＝收音期間開 WS；批次＝result 整檔轉錄）")
     ap.add_argument("--stt-model",
-                    help="批次 STT 模型（僅 elevenlabs-batch／openrouter；預設各 adapter 自己的）")
+                    help="批次 STT 模型（僅 elevenlabs-batch／openrouter；"
+                         "openrouter 無預設、必填，缺了拒絕啟動）")
     args = ap.parse_args(argv)
 
     if args.pbx_db and not args.source_directory:
@@ -229,6 +230,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.stt_provider == "openrouter" and not os.environ.get("OPENROUTER_API_KEY"):
         raise SystemExit("--stt-provider openrouter 需要 OPENROUTER_API_KEY"
                          "（放 .env 或環境變數）")
+    # openrouter 沒有預設模型（聚合器、模型矩陣會變）；不指定會靜默落在淘汰模型上。
+    if args.stt_provider == "openrouter" and not (args.stt_model or "").strip():
+        raise SystemExit("--stt-provider openrouter 沒有預設模型：必須在 .env 設"
+                         " AGI_STT_MODEL（例如 microsoft/mai-transcribe-2.5）")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     host, _, port = args.listen.rpartition(":")

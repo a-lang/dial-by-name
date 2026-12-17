@@ -18,7 +18,7 @@
     uv run scripts/calls.py truth-out --calls out/calls/test-20261119/20261119.jsonl
     uv run scripts/calls.py stats out/calls/test-20261119/          # stt.ms 分佈與決策統計
     uv run scripts/calls.py replay out/calls/test-20261119/           # L2，需 provider 的 API key（預設 ELEVENLABS_API_KEY）
-    uv run scripts/calls.py replay out/calls/test-20261119/ --stt-provider openrouter --stt-model cohere/transcribe-2
+    uv run scripts/calls.py replay out/calls/test-20261119/ --stt-provider openrouter --stt-model microsoft/mai-transcribe-2.5
     uv run scripts/calls.py replay out/calls/test-20261119/ --ab      # 無／有 keyterms 兩輪
 """
 
@@ -1434,6 +1434,11 @@ def _print_ab(arms: list[dict]) -> None:
 def _open_stt(factory, terms: list[str], provider: str = "elevenlabs", model: str | None = None):
     if factory is not None:
         return factory(terms)
+    if provider == "openrouter" and not (model or "").strip():
+        raise ReplayKeyError(
+            "openrouter 沒有預設模型：請用 --stt-model 指定"
+            "（例如 microsoft/mai-transcribe-2.5），沒有 model 不重播。"
+        )
     _load_env_file()
     client = make_stt_client(provider, model=model, keyterms=terms)
     if not client.api_key:
@@ -1590,7 +1595,8 @@ def main(argv: list[str] | None = None) -> int:
     p_replay.add_argument("log", help="AGI 日誌 .jsonl 或場次目錄")
     p_replay.add_argument("--stt-provider", choices=("elevenlabs", "openrouter"),
                           default="elevenlabs", help="批次 STT provider（預設 elevenlabs）")
-    p_replay.add_argument("--stt-model", help="覆寫 provider 的預設模型 slug")
+    p_replay.add_argument("--stt-model",
+                          help="批次模型 slug（elevenlabs: 預設 scribe_v2；openrouter: 無預設、必填）")
     p_replay.add_argument(
         "--keyterms", action="store_true",
         help="把名冊姓名／別名／部門詞當 keyterms 提示傳給 STT",

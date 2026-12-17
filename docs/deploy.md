@@ -148,7 +148,8 @@ chmod 600 .env
 - `AGI_STT_PROVIDER`＝正式通話的 STT（不設或空＝`elevenlabs-realtime` 預設行為）；
   `AGI_STT_MODEL` 僅批次 provider 有意義。三 provider 矩陣、定案模型建議、
   切換與回滾語法見 [`stt.md`](stt.md)。
-- `OPENROUTER_API_KEY` 僅 `AGI_STT_PROVIDER=openrouter` 時必填（缺了拒絕啟動）。
+- `OPENROUTER_API_KEY` 僅 `AGI_STT_PROVIDER=openrouter` 時必填（缺了拒絕啟動）；
+  同 provider 的 `AGI_STT_MODEL` 也必填（openrouter 無預設模型，缺了拒絕啟動）。
 
 <a id="aliases"></a>
 ### 5. `data/aliases.json`（userman 名冊的別名 sidecar）

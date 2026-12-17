@@ -48,7 +48,8 @@ tail -n 5 out/agi.log   # 必須看到 roster: source='Test Directory' people=N 
   **systemd 不讀這個變數**——那條路的 `--directory` 寫在 unit 的 `ExecStart`。
 - userman 模式：`AGI_PBX_DB=1 AGI_SOURCE_DIRECTORY='<你的 directory 名>' scripts/agi.sh start`
   （`AGI_ALIASES`／`AGI_DEPARTMENTS` 可換路徑）；回滾＝拿掉 `AGI_PBX_DB` 重啟。
-- 換 STT provider／模型（正式通話）：`.env` 設 `AGI_STT_PROVIDER`＋可選 `AGI_STT_MODEL`，
+- 換 STT provider／模型（正式通話）：`.env` 設 `AGI_STT_PROVIDER`＋`AGI_STT_MODEL`
+  （openrouter 必填、缺了拒絕啟動；elevenlabs-batch 可選、預設 `scribe_v2`），
   `scripts/agi.sh restart`；回滾＝拿掉那行重啟。矩陣與定案建議見 [`stt.md`](stt.md)。
   批次模式來電者在 processing 播音後多等轉錄時間；實撥場次用
   `scripts/calls.py stats` 的 `stt.provider` 行判讀延遲。

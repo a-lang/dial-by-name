@@ -329,6 +329,19 @@ def test_batch_provider_requires_its_key(monkeypatch, provider, missing, other):
     assert other not in str(exc.value)
 
 
+def test_openrouter_requires_stt_model(monkeypatch):
+    """openrouter 沒有預設模型：key 齊了但沒給 model → 拒絕啟動（不靜默落淘汰模型）。"""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+
+    with pytest.raises(SystemExit) as exc:
+        agi_server.main(["--stt-provider", "openrouter"])
+
+    msg = str(exc.value)
+    assert "AGI_STT_MODEL" in msg
+    assert "microsoft/mai-transcribe-2.5" in msg
+
+
 def test_realtime_default_needs_no_new_keys(monkeypatch, tmp_path):
     monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)

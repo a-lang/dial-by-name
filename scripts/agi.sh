@@ -18,7 +18,8 @@
 #   AGI_ALIASES       aliases.json，預設 data/aliases.json（userman 模式）
 #   AGI_DEPARTMENTS   部門定義，預設 data/departments.json（userman 模式）
 #   AGI_STT_PROVIDER  elevenlabs-realtime（預設）／elevenlabs-batch／openrouter
-#   AGI_STT_MODEL     批次 STT 模型（僅批次 provider；配 realtime 會被 agi_server 拒絕）
+#   AGI_STT_MODEL     批次 STT 模型（僅批次 provider；openrouter 無預設、必填，
+#                     缺了 agi_server 拒絕啟動；配 realtime 會被 agi_server 拒絕）
 # 其餘參數會原樣傳給 agi_server.py（例：scripts/agi.sh start --listen 127.0.0.1:4573）
 
 set -euo pipefail
