@@ -180,16 +180,22 @@ userman 模式的 `data/aliases.json`、dialplan 貼上與冒煙撥號是 [`depl
 
 ## 文件導覽
 
-- **部署**：先期條件與 10 步主線 [`docs/deploy.md`](docs/deploy.md) →
-  dialplan 片段 [`docs/dialplan.md#snippet`](docs/dialplan.md#snippet) → 19 支台詞 [`docs/sounds.md`](docs/sounds.md)。
-- **STT provider 與模型**：支援矩陣、實測比較、切換與測試 SOP [`docs/stt.md`](docs/stt.md)。
-- **維運**：啟停與 health [`docs/operations.md`](docs/operations.md) →
-  人員異動 [`operations.md#roster`](docs/operations.md#roster) → 20 通劇本 [`docs/calls.md`](docs/calls.md)。
-- **理解與改規則**：架構與隱私 [`docs/architecture.md`](docs/architecture.md) →
-  決策順序與門檻 [`docs/decision-logic.md`](docs/decision-logic.md) →
-  AGI 契約 [`docs/agi-protocol.md`](docs/agi-protocol.md)；開發環境與回歸紀律見
-  [`CONTRIBUTING.md`](CONTRIBUTING.md)。
-- **查名詞**：欄位、列舉、常數與縮寫 [`docs/glossary.md`](docs/glossary.md#abbreviations)。
+- **部署**
+  - 先期條件與 10 步主線 [`docs/deploy.md`](docs/deploy.md)
+  - dialplan 片段 [`docs/dialplan.md#snippet`](docs/dialplan.md#snippet)
+  - 19 支台詞 [`docs/sounds.md`](docs/sounds.md)
+- **維運**
+  - 啟停與 health [`docs/operations.md`](docs/operations.md)
+  - 人員異動 [`operations.md#roster`](docs/operations.md#roster)
+  - 日誌檔成長與清理 [`operations.md#logs`](docs/operations.md#logs)
+  - 20 通劇本 [`docs/calls.md`](docs/calls.md)
+- **理解與改規則**
+  - 架構與隱私 [`docs/architecture.md`](docs/architecture.md)
+  - 決策順序與門檻 [`docs/decision-logic.md`](docs/decision-logic.md)
+  - AGI 契約 [`docs/agi-protocol.md`](docs/agi-protocol.md)
+  - 開發環境與回歸紀律 [`CONTRIBUTING.md`](CONTRIBUTING.md)
+- **STT provider 與模型**：支援矩陣、實測比較、切換與測試 SOP [`docs/stt.md`](docs/stt.md)
+- **查名詞**：欄位、列舉、常數與縮寫 [`docs/glossary.md`](docs/glossary.md#abbreviations)
 
 ## 授權與來源
 

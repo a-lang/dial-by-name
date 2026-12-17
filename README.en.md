@@ -190,17 +190,23 @@ Full list and failure observability in [`docs/evaluation.md#limits`](docs/evalua
 
 ## Documentation map
 
-- **Deploy**: prerequisites and the 10-step main line [`docs/deploy.md`](docs/deploy.md) →
-  dialplan snippet [`docs/dialplan.md#snippet`](docs/dialplan.md#snippet) → the 19 prompts [`docs/sounds.md`](docs/sounds.md).
+- **Deploy**
+  - prerequisites and the 10-step main line [`docs/deploy.md`](docs/deploy.md)
+  - dialplan snippet [`docs/dialplan.md#snippet`](docs/dialplan.md#snippet)
+  - the 19 prompts [`docs/sounds.md`](docs/sounds.md)
+- **Operate**
+  - start/stop and health [`docs/operations.md`](docs/operations.md)
+  - roster changes [`operations.md#roster`](docs/operations.md#roster)
+  - log growth and cleanup [`operations.md#logs`](docs/operations.md#logs)
+  - 20-call scripts [`docs/calls.md`](docs/calls.md)
+- **Understand and change rules**
+  - architecture and privacy [`docs/architecture.md`](docs/architecture.md)
+  - decision order and thresholds [`docs/decision-logic.md`](docs/decision-logic.md)
+  - AGI contract [`docs/agi-protocol.md`](docs/agi-protocol.md)
+  - dev environment and regression discipline in [`CONTRIBUTING.md`](CONTRIBUTING.md)
 - **STT providers and models**: support matrix, live comparison, switching and the
-  testing SOP in [`docs/stt.md`](docs/stt.md) (Chinese).
-- **Operate**: start/stop and health [`docs/operations.md`](docs/operations.md) →
-  roster changes [`operations.md#roster`](docs/operations.md#roster) → 20-call scripts [`docs/calls.md`](docs/calls.md).
-- **Understand and change rules**: architecture and privacy [`docs/architecture.md`](docs/architecture.md) →
-  decision order and thresholds [`docs/decision-logic.md`](docs/decision-logic.md) →
-  AGI contract [`docs/agi-protocol.md`](docs/agi-protocol.md); dev environment and regression discipline in
-  [`CONTRIBUTING.md`](CONTRIBUTING.md).
-- **Look up terms**: fields, enums, constants and abbreviations [`docs/glossary.md#abbreviations`](docs/glossary.md#abbreviations).
+  testing SOP in [`docs/stt.md`](docs/stt.md) (Chinese)
+- **Look up terms**: fields, enums, constants and abbreviations [`docs/glossary.md#abbreviations`](docs/glossary.md#abbreviations)
 
 ## License & provenance
 

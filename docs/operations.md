@@ -150,7 +150,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now dial-by-name-agi
 systemctl --no-pager status dial-by-name-agi   # 權威：active (running)
 scripts/agi.sh status                          # 只有 jsonl 段：沒有 out/agi.pid 就不判 sweeper
-grep "roster: source" out/agi.log | tail -1    # 金絲雀：people=N
+sudo journalctl -u dial-by-name-agi --no-pager | grep "roster: source" | tail -1   # 金絲雀：people=N
 ```
 
 注意事項：
@@ -170,13 +170,15 @@ grep "roster: source" out/agi.log | tail -1    # 金絲雀：people=N
 <a id="logs"></a>
 ## 日誌位置與排障入口
 
-| 位置 | 內容 |
-|---|---|
-| `out/agi.log` | 啟動、`roster:`、`reload ok/failed`、traceback |
-| `out/calls/*.jsonl` | 每輪逐字稿＋決策（`stt_status`／`stream.status`／`decision.action`／`decision.reason`） |
-| `out/agi.health.json` | sweeper heartbeat（每 1 秒） |
-| `out/agi.pid` | 背景模式 PID（只有 `agi.sh start` 會寫） |
-| `recordings/` | 通話中暫存 wav；靜止時應為空 |
+| 位置 | 內容 | 成長與清理 |
+|---|---|---|
+| `out/agi.log` | 啟動、`roster:`、`reload ok/failed`、traceback | 手動模式 `nohup >>` append-only、跨重啟累積，無自動輪換；清理用 `truncate -s 0 out/agi.log`（`>>` 是 O_APPEND，服務在跑也安全；`rm` 會讓進程續寫已刪的 inode，別用）。選用 systemd 模式 stderr 進 journald、無此檔 |
+| `out/calls/*.jsonl` | 每輪逐字稿＋決策（`stt_status`／`stream.status`／`decision.action`／`decision.reason`） | 按日分檔、無自動刪除：`wav` 檔名是 `eval.py`／`calls.py` 的 join key、評測依賴它；屬個資，評測完人工清（`SECURITY.md`） |
+| `out/agi.health.json` | sweeper heartbeat（每 1 秒） | 每秒原子覆寫、大小固定，免維護 |
+| `out/agi.pid` | 背景模式 PID（只有 `agi.sh start` 會寫） | `start` 寫／`stop` 刪，不會成長 |
+| `recordings/` | 通話中暫存 wav；靜止時應為空 | 唯一自動清理：`result` 即刪＋sweeper TTL 20 秒；殘留＝人工清（見下面排障第 4 點） |
+
+**日誌檔不會自動清理**——專案內唯一自動清的是 wav（sweeper）；`agi.log` 與 JSONL 會一直累積，清理時機與作法見上表。
 
 排障順序：
 

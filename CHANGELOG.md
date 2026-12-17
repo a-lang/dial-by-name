@@ -53,6 +53,17 @@
   （`demo.py`／`trace.py` 離線體驗，不需 PBX 與 API key）；STT 摘要去測試數字化
   （改講性質，數字留在 `stt.md`）；已知限制全面白話化（旗標名下沉括號）。
 
+### Added／Fixed（文件：日誌生命週期補全）
+
+- **operations.md 日誌節新增「成長與清理」欄**：`agi.log` 手動模式 append-only、跨重啟累積、
+  無自動輪換（清理用 `truncate`，勿 `rm`——進程續寫已刪 inode）；JSONL 按日分檔、無自動刪除
+  （`wav` 檔名為 `eval.py`／`calls.py` 的 join key，屬個資、評測完人工清）；`agi.health.json`
+  每秒原子覆寫免維護；`recordings/` 為唯一自動清理（sweeper）。動機：日誌的成長與清理責任
+  先前零著墨，維運者無從得知 `agi.log` 會無限長。兩份 README 文件導覽改為多層級條列，
+  維運項下新增「日誌檔成長與清理 → `operations.md#logs`」子條目。
+- **Fixed：operations.md systemd 驗證步驟的殘留指令**：`grep "roster: source" out/agi.log`
+  在 systemd 模式下無此檔（stderr 進 journald），改為 `journalctl -u dial-by-name-agi`。
+
 ## 2026-12-16
 
 ### Added
