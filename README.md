@@ -5,8 +5,9 @@
 **「您好，請說出您要找的部門或姓名。」**
 
 [FreePBX](https://osslab.tw/books/asterisk/chapter/freepbx)／[Asterisk](https://osslab.tw/books/asterisk) 的中文「說姓名／部門 → 轉分機」層：在本機用拼音比對收斂候選、必要時只追問一次，
-再把決策交給 dialplan 轉到正確分機。Asterisk 內建的 `Directory()` 做不到的正是這裡難搞的
-部分——中文同音姓名的模糊拼音比對與追問。**電話簿不出機器**，也不播報姓名或號碼。
+再把決策交給 dialplan 轉到正確分機。Asterisk 內建的 `Directory()` 做不到的正是本專案的
+核心難點——中文同音姓名的模糊拼音比對與追問。**名冊與決策完全留在本機**，轉接前
+也不播報姓名或號碼。
 
 ![封面：四層（電話層／AGI 服務／決策核心／名冊）× 五階段（收音・轉錄・收斂・決策・執行）流程](assets/cover.png)
 
@@ -18,7 +19,7 @@
 | clone 完就能用 | ❌ 參考實作；userman（FreePBX 使用者目錄）／dialplan／19 支音檔要自己接 |
 | 英文姓名、多語系 | ❌ 目前只做中文 |
 | 語音完全不外送 | ⚠️ 只有語音轉文字（STT）外送（ElevenLabs；`.env` 可切 OpenRouter）；決策 100% 本地 |
-| 高併發 | ❌ 並發閘 4、session TTL 20 秒 |
+| 高併發 | ❌ 同時處理上限 4 通、session 20 秒逾時自動清理（見已知限制） |
 | 商用整合 | ⚠️ AGPL-3.0-or-later——copyleft 授權（傳染性），商用整合先讀 [`LICENSE`](LICENSE) |
 
 ## 系統需求
@@ -27,7 +28,7 @@
 |---|---|
 | FreePBX／Asterisk 22+ | dialplan 貼 `extensions_custom.conf`；名冊走 FreePBX userman |
 | `uv`＋Python 3.11 | 部署樹的 `.venv` 由 `uv sync` 產生 |
-| 對外 443（WSS 到 `api.elevenlabs.io`；OpenRouter 模式改 HTTPS 到 `openrouter.ai`） | 唯一外部依賴；連不出去＝每通 `fallback` → 總機（不是掛線） |
+| 對外 443（WSS 到 `api.elevenlabs.io`；OpenRouter 模式改 HTTPS 到 `openrouter.ai`） | 唯一外部依賴；連不出去＝每通 `fallback` → 總機 |
 | `ELEVENLABS_API_KEY` | 只寫部署樹的 `.env`：權限 600、不入版控 |
 | `OPENROUTER_API_KEY` | 僅 `AGI_STT_PROVIDER=openrouter` 時需要；同樣只寫 `.env`、權限 600 |
 | DB 唯讀存取 | `/etc/freepbx.conf` 可讀，或 `.env` 的 `DBN_MYSQL_*` 四鍵；兩邊都不成＝拒絕啟動 |
@@ -37,18 +38,19 @@
 
 ```
 1. dialplan 播 welcome、Record() 收音；AGI start 登記 session 後立即返回
-2. dialplan 播 processing，AGI result 收 WAV tail
+2. dialplan 播 processing，AGI result 讀收音結束後的旁路 wav 尾段
 3. AGI 把 WAV 送 STT → 逐字稿（唯一外送；ElevenLabs Realtime，`.env` 可切批次 provider）
-4. core 在本機做正規化、拼音、模糊音 → 候選收斂（top-k，預設 20；毫秒級）
+4. core 在本機做正規化、拼音、模糊音 → 候選收斂（top-k，預設 20）
 5. decide() 給出 route／route_dept／ask／hangup
 6. dialplan 依 DBN_* 轉接、播下一句或送總機
 ```
 
 - **AGI（Asterisk Gateway Interface，Asterisk 閘道介面）只做 STT＋決策**：收音、播音、轉接、回合計數全在 dialplan——跨輪狀態只有一處，
   AGI 壞掉時 dialplan 仍有 `AGISTATUS` 安全網。
-- **決策層零外部呼叫**：`decide()` 沒有委派參數；500 人的候選清單不進模型，
-  同音靠發音、字串比對 3 ms 就做完。
-- **安全拒猜**：同音兄弟跨部門先問部門、同部門 fallback，第二輪仍拉鋸交總機。
+- **決策不進語言模型**：`decide()` 沒有委派參數；候選清單不外送，
+  比對純靠拼音與字串、本地瞬時完成。
+- **不猜測**：發音分不開的候選，第一輪先問部門或全名；第二輪仍分不出就轉總機
+  （決策順序見 [`docs/decision-logic.md`](docs/decision-logic.md)）。
 
 ## 先不上 PBX，本機看看
 
@@ -59,7 +61,7 @@ uv run python demo.py       # 固定案例：逐字稿 → 正規化 → 候選 
 uv run python trace.py "我要找业务部的汪伟"   # 單句除錯：看一句話在每一層長成什麼樣子
 ```
 
-跑起來有畫面了，再往下走部署。
+輸出符合預期後，再繼續部署。
 
 ## 快速開始
 
@@ -111,6 +113,8 @@ EOF
 chmod 600 .env
 ```
 
+`AGI_PBX_DB=1`＝名冊改讀 FreePBX userman；`AGI_SOURCE_DIRECTORY` 填你 userman 裡實際的
+目錄名（範例的 `Test Directory` 只是示意）。
 `ELEVENLABS_API_KEY` 用編輯器填，不進指令行；含 `DBN_MYSQL_*` 四鍵與 STT provider 切換（`AGI_STT_PROVIDER`）的完整範本見 [`deploy.md#env`](docs/deploy.md#env)。
 預期：`ls -l .env` 權限 `-rw-------`。
 
@@ -123,7 +127,7 @@ chmod 600 .env
 mkdir -p /var/lib/asterisk/sounds/dbn/zh
 ```
 
-開發端先驗格式再上傳：
+在開發機（有 repo 與 `uv` 環境的那台）先驗格式，再上傳：
 
 ```bash
 uv run scripts/check_sounds.py <音檔目錄>
@@ -132,7 +136,7 @@ scp <音檔目錄>/*.wav root@<pbx>:/var/lib/asterisk/sounds/dbn/zh/
 
 預期：`OK: 19 個音檔齊全且格式正確`；PBX 上 `ls /var/lib/asterisk/sounds/dbn/zh/*.wav | wc -l` 回 `19`。
 
-**6. 啟動看金絲雀**（10 秒）
+**6. 啟動與金絲雀驗證**（10 秒）
 
 ```bash
 scripts/agi.sh start
@@ -152,8 +156,9 @@ userman 模式的 `data/aliases.json`、dialplan 貼上與冒煙撥號是 [`depl
 - **`elevenlabs-batch`**——批次；轉完收音再整檔轉錄
 - **`openrouter`**——批次；模型可換
 
-**建議配置＝`openrouter`＋`microsoft/mai-transcribe-2.5`**：對任何話機與線路都穩定。
-`elevenlabs-realtime` 回應最快、辨識最準，但需要來電端具備回音消除——傳統話機與外線
+**建議配置＝`openrouter`＋`microsoft/mai-transcribe-2.5`**：對終端類型零假設，實測見
+[`docs/stt.md`](docs/stt.md)。
+`elevenlabs-realtime` 在實測模型中回應最快、辨識最準，但需要來電端具備回音消除——傳統話機與外線
 沒有，提示音回音會混入辨識甚至轉錯分機，因此**接聽外線時應使用批次 provider**。
 
 支援矩陣、實測比較表、辨識度逐字稿對照、切換語法與測試新模型的 SOP，
@@ -164,11 +169,10 @@ userman 模式的 `data/aliases.json`、dialplan 貼上與冒煙撥號是 [`depl
 - **真實 STT 錯誤率未量測**：8 kHz 電話窄頻上的中文姓名辨識有多準，要靠你自己的錄音驗證——
   repo 內的測試數字全部來自合成測資，只當回歸訊號看。
 - **候選姓名不播報**：轉接前念出「您要找的是王偉嗎？」所需的功能尚未提供
-  （`disclose_names` 旗標與四支固定提示音未實作）。
-- **辨識提示詞（keyterms）未啟用**：先給 STT 看名冊提示詞的功能還沒開（模型吐簡體、
-  名冊是繁體，效果待 A/B 驗證）。
-- **話務量上限**：同時最多 4 通在處理；更多話務會直接落總機（不是掛線）。一般辦公室
-  進話量遠低於此。
+  （`disclose_names` 旗標與四支固定提示音未實作，見 [`sounds.md`](docs/sounds.md)）。
+- **辨識提示詞（keyterms）未啟用**：把名冊姓名先提供給 STT 作辨識提示的功能還沒開，
+  實際效果未經 A/B 驗證。
+- **話務量上限**：同時最多 4 通在處理；更多話務會直接落總機（不是掛線）。
 - **錄音殘留 20 秒內清除**：session 的暫存 wav 由清理程序自動刪；服務被強制殺死
   （`kill -9`）後沒有外部清理器。
 

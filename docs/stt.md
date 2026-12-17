@@ -92,6 +92,14 @@ AGI_STT_PROVIDER=openrouter
 AGI_STT_MODEL=microsoft/mai-transcribe-2.5
 ```
 
+**`elevenlabs-batch`（批次）**——`.env` 兩行；模型行可省略（省略＝code 預設
+`scribe_v2`），要換其他 ElevenLabs 模型才設：
+
+```bash
+AGI_STT_PROVIDER=elevenlabs-batch
+AGI_STT_MODEL=<其他 ElevenLabs 模型>   # 省略＝scribe_v2
+```
+
 **`elevenlabs-realtime`（串流，預設）**——設 provider 一行即可；模型寫死在
 `stt_realtime.py`（`scribe_v3_live`），`AGI_STT_MODEL` 不可用（配了會被 `agi_server`
 拒絕），只需 `ELEVENLABS_API_KEY`。僅適合 Web SIP Phone 生態，外線話務勿用（見 §1
@@ -108,18 +116,17 @@ AGI_STT_PROVIDER=elevenlabs-realtime
 - `openrouter` **沒有預設模型**：`AGI_STT_MODEL` 缺了同樣拒絕啟動——聚合器的模型
   矩陣會變（首個預設 `cohere/transcribe-2` 已被實撥淘汰），靜默 fallback 的風險
   大於強制顯式。定案：`microsoft/mai-transcribe-2.5`。
-- `elevenlabs-batch` 的模型可用 `AGI_STT_MODEL` 換（code 預設 `scribe_v2`），
-  未實撥驗收——參照 §4 SOP 測過再上正式話務。
 - OpenRouter 可用模型查詢（免 key）：
   `curl -fsS https://openrouter.ai/api/v1/audio/transcriptions/models`
 - 離線冒煙（不動 PBX）：
-  `uv run python stt_batch.py --audio sounds/zh/test_8k.wav --stt-provider openrouter --stt-model <id>`
+  `uv run python stt_batch.py --audio sounds/zh/test_8k.wav --stt-provider elevenlabs --stt-model <id>`
+  （openrouter 同指令換 provider）
 - 實撥場次的 provider 與延遲判讀：`scripts/calls.py stats` 的 `stt.provider` 行。
 
 <a id="sop"></a>
 ## 4. 測試新模型的 SOP
 
-1. 離線冒煙：`uv run python stt_batch.py --audio sounds/zh/test_8k.wav --stt-provider openrouter --stt-model <id>`
+1. 離線冒煙：`uv run python stt_batch.py --audio sounds/zh/test_8k.wav --stt-provider <elevenlabs|openrouter> --stt-model <id>`
 2. 快篩 8 通：#11 #5 #6 #15（失效熱區）＋ #1 #3 #9 #17（control），專屬日誌
    `AGI_LOGS=out/calls/<場次> scripts/agi.sh restart`，台詞照 [`calls.md`](calls.md) §3
 3. 全過才排全場 19 通驗收，`scripts/calls.py compare` 判讀

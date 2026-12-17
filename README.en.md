@@ -5,7 +5,7 @@
 **"Hello, please say the department or name you're looking for."**
 *(the prompt audio itself is in Chinese, `sounds/zh/`)*
 
-A Chinese-language "say a name / department → extension" layer for [FreePBX](https://osslab.tw/books/asterisk/chapter/freepbx) / [Asterisk](https://osslab.tw/books/asterisk): it narrows candidates locally by pinyin matching, asks at most one clarifying question when needed, then hands the decision to dialplan to route to the right extension. What Asterisk's built-in `Directory()` cannot do is exactly the hard part here — fuzzy pinyin matching and clarifying questions for homophonous Chinese names. **The phone book never leaves the machine**, and it never speaks names or numbers aloud.
+A Chinese-language "say a name / department → extension" layer for [FreePBX](https://osslab.tw/books/asterisk/chapter/freepbx) / [Asterisk](https://osslab.tw/books/asterisk): it narrows candidates locally by pinyin matching, asks at most one clarifying question when needed, then hands the decision to dialplan to route to the right extension. What Asterisk's built-in `Directory()` cannot do is exactly the core difficulty of this project — fuzzy pinyin matching and clarifying questions for homophonous Chinese names. **The roster and the decisions stay entirely on this machine**; names and numbers are never announced before the transfer.
 
 ![Cover: four layers (telephony / AGI service / decision core / roster) × five stages (capture · transcribe · narrow · decide · dispatch)](assets/cover-en.png)
 
@@ -19,7 +19,7 @@ A Chinese-language "say a name / department → extension" layer for [FreePBX](h
 | Works right after cloning | ❌ Reference implementation; you must wire userman (FreePBX's user directory) / dialplan / the 19 sound files yourself |
 | English names, multiple languages | ❌ Chinese only for now |
 | Fully off-device voice | ⚠️ Only speech-to-text (STT) goes off-device (ElevenLabs; `.env` can switch to OpenRouter); decisions are 100% local |
-| High concurrency | ❌ Concurrency gate 4, session TTL 20 s |
+| High concurrency | ❌ At most 4 concurrent calls; sessions time out and are swept after 20 s (see Known limitations) |
 | Commercial integration | ⚠️ AGPL-3.0-or-later — a copyleft (viral) license; read [`LICENSE`](LICENSE) first before integrating |
 
 ## Requirements
@@ -28,7 +28,7 @@ A Chinese-language "say a name / department → extension" layer for [FreePBX](h
 |---|---|
 | FreePBX / Asterisk 22+ | Paste the dialplan into `extensions_custom.conf`; the roster comes from FreePBX userman |
 | `uv` + Python 3.11 | The deployment tree's `.venv` is created by `uv sync` |
-| Outbound 443 (WSS to `api.elevenlabs.io`; OpenRouter mode uses HTTPS to `openrouter.ai`) | The only external dependency; if it can't connect, every call goes `fallback` → operator (not hangup) |
+| Outbound 443 (WSS to `api.elevenlabs.io`; OpenRouter mode uses HTTPS to `openrouter.ai`) | The only external dependency; if it can't connect, every call goes `fallback` → operator |
 | `ELEVENLABS_API_KEY` | Only in the deployment tree's `.env`: mode 600, never committed |
 | `OPENROUTER_API_KEY` | Only when `AGI_STT_PROVIDER=openrouter`; same `.env` rules (mode 600, never committed) |
 | Read-only DB access | `/etc/freepbx.conf` readable, or the four `DBN_MYSQL_*` keys in `.env`; if neither works the server refuses to start |
@@ -38,16 +38,16 @@ A Chinese-language "say a name / department → extension" layer for [FreePBX](h
 
 ```
 1. dialplan plays welcome, Record() captures audio; AGI start registers the session and returns immediately
-2. dialplan plays processing, AGI result receives the WAV tail
+2. dialplan plays processing, AGI result reads the tail of the bypass wav after capture ends
 3. AGI sends the WAV to STT → transcript (the only outbound hop; ElevenLabs Realtime, or a batch provider via `.env`)
-4. core normalizes, converts to pinyin and fuzzy sounds locally → narrows candidates (top-k, default 20; milliseconds)
+4. core normalizes, converts to pinyin and fuzzy sounds locally → narrows candidates (top-k, default 20)
 5. decide() returns route / route_dept / ask / hangup
 6. dialplan routes on DBN_*, plays the next prompt, or sends to the operator
 ```
 
 - **AGI (Asterisk Gateway Interface) only does STT + decisions**: capturing audio, playback, transfers and turn counting all live in dialplan — cross-turn state exists in exactly one place, and when AGI breaks dialplan still has the `AGISTATUS` safety net.
-- **Zero external calls in the decision layer**: `decide()` takes no delegation parameter; a 500-person candidate list never reaches a model, and homophones are resolved by pronunciation and string matching in 3 ms.
-- **Refuses to guess**: homophone siblings in different departments trigger a department question first, same-department homophones fall back, and if the second round is still a toss-up the call goes to the operator.
+- **No language model in the decision layer**: `decide()` takes no delegation parameter; the candidate list never leaves the machine, and matching is pure pinyin and string comparison, done locally in an instant.
+- **Refuses to guess**: when candidates cannot be told apart by pronunciation, the first round asks for the department or the full name; if the second round is still unresolved, the call goes to the operator (decision order in [`docs/decision-logic.md`](docs/decision-logic.md), Chinese).
 
 ## Try it locally, no PBX needed
 
@@ -59,7 +59,7 @@ uv run python demo.py       # fixed cases: transcript → normalize → candidat
 uv run python trace.py "我要找业务部的汪伟"   # single-sentence debugging: see what one sentence looks like at each layer
 ```
 
-Once that looks interesting, continue to the deployment below.
+Once the output looks right, continue with the deployment below.
 
 ## Quick start
 
@@ -113,6 +113,9 @@ EOF
 chmod 600 .env
 ```
 
+`AGI_PBX_DB=1` means the roster comes from FreePBX userman; `AGI_SOURCE_DIRECTORY` is the
+name of the directory you actually created in userman (`Test Directory` in the example is just
+a placeholder).
 Fill `ELEVENLABS_API_KEY` with an editor, never on the command line; the full template with the
 `DBN_MYSQL_*` keys and the STT provider switch (`AGI_STT_PROVIDER`) is in
 [`deploy.md#env`](docs/deploy.md#env).
@@ -128,7 +131,7 @@ Create the target directory on the PBX:
 mkdir -p /var/lib/asterisk/sounds/dbn/zh
 ```
 
-On the dev machine, validate the format first, then upload:
+On the dev machine (the one with the repo and `uv`), validate the format first, then upload:
 
 ```bash
 uv run scripts/check_sounds.py <dir>
@@ -137,7 +140,7 @@ scp <dir>/*.wav root@<pbx>:/var/lib/asterisk/sounds/dbn/zh/
 
 Expect: `OK: 19 個音檔齊全且格式正確`; on the PBX `ls /var/lib/asterisk/sounds/dbn/zh/*.wav | wc -l` prints `19`.
 
-**6. Start and watch the canary** (10 s)
+**6. Start and verify the canary** (10 s)
 
 ```bash
 scripts/agi.sh start
@@ -157,8 +160,10 @@ Three STT providers are supported:
 - **`elevenlabs-batch`** — batch; transcribes the whole file after capture ends
 - **`openrouter`** — batch; model switchable
 
-The recommended configuration is `openrouter` + `microsoft/mai-transcribe-2.5`: stable with
-any handset and line. `elevenlabs-realtime` is the fastest and most accurate, but it needs
+The recommended configuration is `openrouter` + `microsoft/mai-transcribe-2.5`: it makes no
+assumptions about the caller's endpoint type; live-test results are in
+[`docs/stt.md`](docs/stt.md) (Chinese). `elevenlabs-realtime` is the fastest and most accurate
+among the models tested so far, but it needs
 echo cancellation on the caller's endpoint — traditional handsets and outside lines don't
 have it, prompt echo can leak into recognition and even cause a wrong transfer, so **use a
 batch provider when answering outside lines**.
@@ -172,12 +177,12 @@ SOP for testing a new model live in [`docs/stt.md`](docs/stt.md) (Chinese).
   telephony band depends on your own recordings — every number in this repo comes from
   synthetic data and should only be read as a regression signal.
 - **No name playback**: the "did you mean Wang Wei?" confirmation before transferring is
-  not provided yet (the `disclose_names` flag and the four fixed prompts are unimplemented).
-- **keyterms not enabled**: feeding the roster as recognition hints to STT is not on yet
-  (the model emits Simplified Chinese while the roster is Traditional; the effect awaits
-  an A/B test).
+  not provided yet (the `disclose_names` flag and the four fixed prompts are unimplemented;
+  see [`sounds.md`](docs/sounds.md)).
+- **keyterms not enabled**: feeding the roster as recognition hints to STT is not on yet;
+  the actual effect awaits an A/B test.
 - **Traffic cap**: at most 4 concurrent calls in processing; more traffic falls straight to
-  the operator (not a hangup). Typical office call volume is far below this.
+  the operator (not a hangup).
 - **Recordings cleared within 20 seconds**: a session's temporary wav files are deleted by
   the sweeper; after a hard kill (`kill -9`) there is no external cleaner.
 
