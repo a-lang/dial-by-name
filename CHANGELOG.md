@@ -11,6 +11,12 @@
 
 ### Changed（行為變更）
 
+- **agi.log 訊息全面英文化**：log 訊息、啟動失敗（`SystemExit`／`ap.error`）與會進 log 的
+  例外訊息（名冊／aliases／部門驗證、STT 連線與批次 adapter、AGI 協議層、health 狀態行）
+  統一為英文——`agi.sh start` 以 `nohup 2>&1` 把 stderr 一併寫進 agi.log，故 argparse 與
+  例外訊息都在範圍內；`reload ok`／`roster:` 等 `agi.sh` grep 的關鍵字本來就是英文未動；
+  CLI 報表輸出（`calls.py compare` 等）、`agi.sh` 終端 echo 與原始碼註解維持中文不變。
+  測試斷言同步。
 - **`openrouter` provider 移除預設模型**：`AGI_STT_MODEL` 缺了**拒絕啟動**
   （`agi_server` 啟動檢查＋`OpenRouterSttClient` 建構驗證雙層 fail-fast；`stt_batch`／
   `calls.py replay` 入口同樣強制）。動機：OpenRouter 是聚合器、模型矩陣會變，首個

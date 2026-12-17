@@ -347,7 +347,7 @@ def _remove_wav(path) -> None:
     try:
         Path(path).unlink(missing_ok=True)
     except OSError as exc:
-        log.warning("清理 wav 失敗：%s（%s）", path, exc)
+        log.warning("failed to remove wav: %s (%s)", path, exc)
 
 
 def handle_result(
@@ -502,7 +502,7 @@ class AgiSession:
         self._write(line)
         resp = self._readline()
         if resp is None:
-            raise AgiProtocolError("Asterisk 關閉連線")
+            raise AgiProtocolError("Asterisk closed the connection")
         if resp.startswith("200"):
             return
         if resp.startswith("520-"):
@@ -512,17 +512,17 @@ class AgiSession:
                 more = self._readline()
                 if more is None or more.startswith("520 End of proper usage"):
                     break
-            raise AgiProtocolError(f"AGI 指令語法錯誤：{line!r}")
+            raise AgiProtocolError(f"AGI command syntax error: {line!r}")
         if resp.startswith("520"):
             # 沒有註冊 usage 的指令是單行 520（不會有 End 行）；直接拋，不要等 socket timeout。
-            raise AgiProtocolError(f"AGI 指令語法錯誤：{line!r}")
-        raise AgiProtocolError(f"AGI 指令失敗：{line} → {resp}")
+            raise AgiProtocolError(f"AGI command syntax error: {line!r}")
+        raise AgiProtocolError(f"AGI command failed: {line} -> {resp}")
 
     def read_env(self) -> dict[str, str]:
         while True:
             line = self._readline()
             if line is None:
-                raise AgiProtocolError("初始環境不完整")
+                raise AgiProtocolError("initial AGI environment is incomplete")
             if line == "":
                 break
             if ":" in line:
@@ -534,7 +534,7 @@ class AgiSession:
         # Asterisk handle_setvariable() 要求 argc == 4；空值若不給引號會變成 argc == 3
         # → 520 語法錯誤。一律加引號（值已在 _ascii_result 驗過不含 " 或 \）。
         if any(ord(c) < 32 or ord(c) == 127 or c in '"\\' for c in value):
-            raise AgiProtocolError(f"通道變數含不安全字元：{name}")
+            raise AgiProtocolError(f"channel variable contains unsafe characters: {name}")
         self._command(f'SET VARIABLE {name} "{value}"')
 
 
@@ -552,7 +552,7 @@ def _required(env: dict[str, str], *names: str) -> list[str]:
     values = [env.get(name, "") for name in names]
     missing = [name for name, value in zip(names, values) if not value]
     if missing:
-        raise AgiProtocolError(f"缺少 AGI 參數：{', '.join(missing)}")
+        raise AgiProtocolError(f"missing AGI arguments: {', '.join(missing)}")
     return values
 
 
@@ -627,7 +627,7 @@ def run_session(session: AgiSession, *, handlers: dict[str, Callable[[dict[str, 
     verb = env.get("agi_arg_1", "")
     handler = handlers.get(verb)
     if handler is None:
-        raise AgiProtocolError(f"未知動詞 agi_arg_1={verb!r}")
+        raise AgiProtocolError(f"unknown verb agi_arg_1={verb!r}")
     result = handler(env)
     if result is None:
         return {}

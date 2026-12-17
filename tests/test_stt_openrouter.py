@@ -115,7 +115,7 @@ def test_language_empty_omits_field(tmp_path):
 def test_no_default_model_requires_explicit():
     """openrouter 沒有預設模型：缺 model 建構即 raise（不指定會靜默落在淘汰模型上）。"""
     for bad in (None, ""):
-        with pytest.raises(ValueError, match="沒有預設模型"):
+        with pytest.raises(ValueError, match="has no default model"):
             OpenRouterSttClient(api_key="k", model=bad, http=object())
     # language 預設 zh：與 stt_realtime（language_code=zh）、stt_client（language="zh"）同值。
     c = OpenRouterSttClient(api_key="k", model="microsoft/mai-transcribe-2.5", http=object())
@@ -156,7 +156,7 @@ def test_401_raises_auth_error_with_key_hint(tmp_path):
 
     msg = str(exc.value)
     assert "OPENROUTER_API_KEY" in msg
-    assert "重試" in msg
+    assert "do not retry" in msg
     assert exc.value.status_code == 401
     assert isinstance(exc.value, SttError)
 
@@ -236,7 +236,7 @@ def test_factory_openrouter_ignores_keyterms_with_warning(tmp_path, capsys):
     c.transcribe(wav)
 
     assert "keyterms" not in http.calls[0]["data"]
-    assert "不支援 keyterms" in capsys.readouterr().err
+    assert "do not support keyterms" in capsys.readouterr().err
 
 
 def test_factory_unknown_provider_names_valid_values():

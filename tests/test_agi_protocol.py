@@ -100,7 +100,7 @@ def test_520_multiline_is_consumed():
     try:
         session.set_variable("DBN_TARGET", "2101")
     except Exception as exc:
-        assert "語法錯誤" in str(exc)
+        assert "syntax error" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("520 should raise")
     # 重要的不只是拋錯，而是 usage 三行已讀完，下一個指令不會讀到殘留
@@ -116,7 +116,7 @@ def test_520_single_line_is_consumed():
     try:
         session.set_variable("DBN_TARGET", "2101")
     except Exception as exc:
-        assert "語法錯誤" in str(exc)
+        assert "syntax error" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("single-line 520 should raise")
     assert session._readline() == "200 result=1"
@@ -128,6 +128,6 @@ def test_unsafe_value_is_rejected():
         try:
             session.set_variable("DBN_REASON", bad)
         except Exception as exc:
-            assert "不安全" in str(exc)
+            assert "unsafe" in str(exc)
         else:  # pragma: no cover
             raise AssertionError(f"unsafe value accepted: {bad!r}")

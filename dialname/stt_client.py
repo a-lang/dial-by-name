@@ -52,20 +52,22 @@ class Transcript:
 def _error_for_response(r) -> SttError:
     status = int(getattr(r, "status_code", 0))
     body = (getattr(r, "text", "") or "").strip()[:300]
-    detail = f"HTTP {status}" + (f"；body 前段：{body}" if body else "")
+    detail = f"HTTP {status}" + (f"; body excerpt: {body}" if body else "")
     if status in (401, 403):
         return SttAuthError(
-            f"STT 認證失敗（{detail}）。請確認 ELEVENLABS_API_KEY 是否正確、方案是否含 Scribe；"
-            "不要重試（重試只會被鎖）。",
+            f"STT authentication failed ({detail}). Check that ELEVENLABS_API_KEY is"
+            " correct and the plan includes Scribe; do not retry (retries only get"
+            " you rate-limited).",
             status_code=status,
         )
     if status == 422:
         return SttRequestError(
-            f"STT 請求格式被拒（{detail}）。最可能是 keyterms 的 multipart 重複欄位格式；"
-            "改用 JSON 陣列或逐個 keyterm 對照測試確認。",
+            f"STT request format rejected ({detail}). Most likely the multipart"
+            " keyterms field format; verify with a JSON array or one keyterm at"
+            " a time.",
             status_code=status,
         )
-    return SttError(f"STT 呼叫失敗（{detail}）。", status_code=status)
+    return SttError(f"STT call failed ({detail}).", status_code=status)
 
 
 class SttClient:
@@ -133,8 +135,8 @@ def make_stt_client(provider: str, *, model: str | None = None,
         # OpenRouter 各模型的參數支援不一致；keyterms 不是通用欄位，送了可能 400。
         # 沒有預設模型：model 必須顯式給（client 建構子缺 model 會 raise）。
         if keyterms:
-            print("警告：OpenRouter 模型不支援 keyterms，已忽略。", file=sys.stderr)
+            print("warning: OpenRouter models do not support keyterms; ignored.", file=sys.stderr)
         return OpenRouterSttClient(model=model, **kwargs)
     raise ValueError(
-        f"未知 STT provider：{provider!r}（合法值：elevenlabs、openrouter）"
+        f"unknown STT provider: {provider!r} (valid values: elevenlabs, openrouter)"
     )

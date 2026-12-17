@@ -43,21 +43,23 @@ API_URL = "https://openrouter.ai/api/v1/audio/transcriptions"
 def _error_for_response(r) -> SttError:
     status = int(getattr(r, "status_code", 0))
     body = (getattr(r, "text", "") or "").strip()[:300]
-    detail = f"HTTP {status}" + (f"；body 前段：{body}" if body else "")
+    detail = f"HTTP {status}" + (f"; body excerpt: {body}" if body else "")
     if status in (401, 403):
         return SttAuthError(
-            f"STT 認證失敗（{detail}）。請確認 OPENROUTER_API_KEY 是否正確、是否有此模型的權限；"
-            "不要重試（重試只會被鎖）。",
+            f"STT authentication failed ({detail}). Check that OPENROUTER_API_KEY is"
+            " correct and has access to this model; do not retry (retries only get"
+            " you rate-limited).",
             status_code=status,
         )
     if status == 400:
         return SttRequestError(
-            f"STT 請求參數被拒（{detail}）。本 adapter 送 file、model 與 language；"
-            "確認音檔格式（本 adapter 送 audio/wav）、model slug 是否正確，"
-            "或該模型是否接受 language 欄位。",
+            f"STT request parameters rejected ({detail}). This adapter sends file,"
+            " model and language; check the audio format (this adapter sends"
+            " audio/wav), the model slug, or whether the model accepts the language"
+            " field.",
             status_code=status,
         )
-    return SttError(f"STT 呼叫失敗（{detail}）。", status_code=status)
+    return SttError(f"STT call failed ({detail}).", status_code=status)
 
 
 class OpenRouterSttClient:
@@ -66,9 +68,9 @@ class OpenRouterSttClient:
         self.api_key = api_key or os.environ.get("OPENROUTER_API_KEY")
         if not (model or "").strip():
             raise ValueError(
-                "openrouter 沒有預設模型：必須明確指定 model"
-                "（--stt-model／.env 的 AGI_STT_MODEL，"
-                "例如 microsoft/mai-transcribe-2.5）"
+                "openrouter has no default model: model must be set explicitly"
+                " (--stt-model / AGI_STT_MODEL in .env,"
+                " e.g. microsoft/mai-transcribe-2.5)"
             )
         self.model = model
         self.language = language or None    # None／空字串＝不送

@@ -184,7 +184,7 @@ class TurnManager:
         try:
             thread.start()
         except Exception as exc:  # noqa: BLE001 — 起不了 worker 也不能讓 result 永遠等
-            log.warning("turn worker 起不來：%s（%s）", session.key, exc)
+            log.warning("turn worker failed to start: %s (%s)", session.key, exc)
             session.error = "internal"
             session.detail = str(exc)
             session.final.set()
@@ -235,7 +235,7 @@ class TurnManager:
                     pass
                 except OSError as exc:
                     # 隱私清理失敗要留痕，但不讓通話卡住
-                    log.warning("清理 wav 失敗：%s（%s）", path, exc)
+                    log.warning("failed to remove wav: %s (%s)", path, exc)
         session.final.set()
 
     def _elapsed_ms(self, session: TurnSession) -> int:

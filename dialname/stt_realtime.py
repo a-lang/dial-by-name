@@ -105,7 +105,7 @@ class RealtimeStt:
     def open(self) -> None:
         key = self.api_key or os.environ.get("ELEVENLABS_API_KEY")
         if not key:
-            raise RealtimeAuthError("缺少 ELEVENLABS_API_KEY")
+            raise RealtimeAuthError("ELEVENLABS_API_KEY is not set")
         try:
             cm = self._connect(
                 self.url, additional_headers={"xi-api-key": key},
@@ -115,10 +115,10 @@ class RealtimeStt:
         except InvalidStatus as exc:
             status = int(getattr(exc.response, "status_code", 0))
             if status in (401, 403):
-                raise RealtimeAuthError(f"Realtime STT 認證失敗（{status}）") from exc
-            raise RealtimeUnavailable(f"Realtime STT 握手失敗（{status}）") from exc
+                raise RealtimeAuthError(f"Realtime STT auth failed (HTTP {status})") from exc
+            raise RealtimeUnavailable(f"Realtime STT handshake failed (HTTP {status})") from exc
         except Exception as exc:  # noqa: BLE001 — 連線層錯誤一律視為不可用
-            raise RealtimeUnavailable(f"Realtime STT 連線失敗：{exc}") from exc
+            raise RealtimeUnavailable(f"Realtime STT connection failed: {exc}") from exc
         self._cm = cm
         self._ws = ws
 
@@ -129,13 +129,13 @@ class RealtimeStt:
             while True:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise RealtimeUnavailable("Realtime STT 等不到 session_started")
+                    raise RealtimeUnavailable("Realtime STT timed out waiting for session_started")
                 try:
                     raw = self._ws.recv(timeout=remaining)
                 except TimeoutError as exc:
-                    raise RealtimeUnavailable("Realtime STT 等不到 session_started") from exc
+                    raise RealtimeUnavailable("Realtime STT timed out waiting for session_started") from exc
                 except ConnectionClosed as exc:
-                    raise RealtimeUnavailable(f"Realtime STT 握手後斷線：{exc}") from exc
+                    raise RealtimeUnavailable(f"Realtime STT disconnected after handshake: {exc}") from exc
                 try:
                     data = json.loads(raw)
                 except (TypeError, ValueError):
@@ -145,7 +145,7 @@ class RealtimeStt:
                     return
                 event = parse_event(raw)
                 if event and event.kind == "error":
-                    raise RealtimeError(f"Realtime STT 拒絕連線：{event.detail}")
+                    raise RealtimeError(f"Realtime STT rejected the connection: {event.detail}")
         except BaseException:
             self.close()
             raise
@@ -164,7 +164,7 @@ class RealtimeStt:
     def send_pcm(self, pcm: bytes, *, commit: bool = False) -> int:
         """送一段 PCM，回傳實際當作音訊送出的位元組數（不含收尾用的補靜音）。"""
         if self._ws is None:
-            raise RealtimeError("Realtime STT 尚未連線")
+            raise RealtimeError("Realtime STT is not connected")
         if not pcm:
             if not commit:
                 return 0
@@ -184,13 +184,13 @@ class RealtimeStt:
                 }
                 self._ws.send(json.dumps(message))
         except ConnectionClosed as exc:
-            raise RealtimeError("Realtime STT 連線中斷") from exc
+            raise RealtimeError("Realtime STT connection lost") from exc
         return audio_bytes
 
     def poll(self, timeout: float = 0.0) -> list[RealtimeEvent]:
         """收目前所有可用事件；`timeout` 是「至少等這麼久」而不是總預算。"""
         if self._ws is None:
-            raise RealtimeError("Realtime STT 尚未連線")
+            raise RealtimeError("Realtime STT is not connected")
         events: list[RealtimeEvent] = []
         deadline = time.monotonic() + max(timeout, 0.0)
         while True:

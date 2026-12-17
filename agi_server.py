@@ -94,14 +94,14 @@ class Handler(socketserver.StreamRequestHandler):
             try:
                 run_session(session, handlers=current.handlers)
             except Exception:  # noqa: BLE001 — 連線層錯誤只記 log，不影響其他通話
-                log.exception("AGI session 失敗")
+                log.exception("AGI session failed")
 
         # settimeout 只包 socket I/O；result 可能卡在 transcript 等待，所以另外用 thread deadline。
         t = threading.Thread(target=worker, daemon=True)
         t.start()
         t.join(self.timeout)
         if t.is_alive():
-            log.error("AGI handler 超過 %s 秒，關閉連線（dialplan 應走 AGISTATUS 安全網）", self.timeout)
+            log.error("AGI handler exceeded %ss, closing connection (dialplan falls back via AGISTATUS)", self.timeout)
             try:
                 self.connection.close()
             except OSError:
@@ -211,34 +211,34 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     if args.pbx_db and not args.source_directory:
-        ap.error("--pbx-db 需要 --source-directory <userman_directories.name>")
+        ap.error("--pbx-db requires --source-directory <userman_directories.name>")
     if args.source_directory and not args.pbx_db:
-        ap.error("--source-directory 僅適用 --pbx-db")
+        ap.error("--source-directory only applies with --pbx-db")
     if not args.pbx_db and (args.aliases or args.departments):
-        ap.error("--aliases／--departments 僅適用 --pbx-db")
+        ap.error("--aliases/--departments only apply with --pbx-db")
     if not args.pbx_db:
         args.directory = args.directory or "data/people.json"
 
     batch = args.stt_provider != "elevenlabs-realtime"
     # Realtime 的模型由 stt_realtime 寫死（scribe_v3_live），--stt-model 無處可去。
     if args.stt_model and not batch:
-        ap.error("--stt-model 僅適用批次 provider（--stt-provider elevenlabs-batch／openrouter）")
+        ap.error("--stt-model only applies to batch providers (--stt-provider elevenlabs-batch/openrouter)")
     # 啟動失敗＝拒絕啟動：key 缺了就不要收話，否則每一輪都只能落總機。
     if args.stt_provider == "elevenlabs-batch" and not os.environ.get("ELEVENLABS_API_KEY"):
-        raise SystemExit("--stt-provider elevenlabs-batch 需要 ELEVENLABS_API_KEY"
-                         "（放 .env 或環境變數）")
+        raise SystemExit("--stt-provider elevenlabs-batch requires ELEVENLABS_API_KEY"
+                         " (set it in .env or the environment)")
     if args.stt_provider == "openrouter" and not os.environ.get("OPENROUTER_API_KEY"):
-        raise SystemExit("--stt-provider openrouter 需要 OPENROUTER_API_KEY"
-                         "（放 .env 或環境變數）")
+        raise SystemExit("--stt-provider openrouter requires OPENROUTER_API_KEY"
+                         " (set it in .env or the environment)")
     # openrouter 沒有預設模型（聚合器、模型矩陣會變）；不指定會靜默落在淘汰模型上。
     if args.stt_provider == "openrouter" and not (args.stt_model or "").strip():
-        raise SystemExit("--stt-provider openrouter 沒有預設模型：必須在 .env 設"
-                         " AGI_STT_MODEL（例如 microsoft/mai-transcribe-2.5）")
+        raise SystemExit("--stt-provider openrouter has no default model: set AGI_STT_MODEL"
+                         " in .env (e.g. microsoft/mai-transcribe-2.5)")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     host, _, port = args.listen.rpartition(":")
     if not host:
-        ap.error("--listen 需要 host:port")
+        ap.error("--listen needs host:port")
 
     manager = TurnManager()
 
@@ -282,7 +282,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         current = build()   # 啟動失敗＝拒絕啟動（fail fast）
     except Exception as exc:  # noqa: BLE001
-        raise SystemExit(f"名冊載入失敗：{exc}") from exc
+        raise SystemExit(f"roster load failed: {exc}") from exc
 
     state = State(current=current, log_dir=args.logs, build=build)
     signal.signal(signal.SIGHUP, lambda *_: state.reload_requested.set())

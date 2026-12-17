@@ -101,11 +101,11 @@ def load_departments(path: str | Path) -> list[Department]:
     try:
         rows = json.loads(Path(path).read_text(encoding="utf-8"))
     except OSError as exc:
-        raise ValueError(f"部門定義讀取失敗 {path}：{exc}") from exc
+        raise ValueError(f"failed to read departments file {path}: {exc}") from exc
     except json.JSONDecodeError as exc:
-        raise ValueError(f"部門定義不是合法 JSON {path}：{exc}") from exc
+        raise ValueError(f"departments file {path} is not valid JSON: {exc}") from exc
     if not isinstance(rows, list):
-        raise ValueError(f"部門定義 {path}：頂層必須是部門陣列")
+        raise ValueError(f"departments file {path}: top level must be an array of departments")
 
     errors: list[str] = []
     departments: list[Department] = []
@@ -114,26 +114,26 @@ def load_departments(path: str | Path) -> list[Department]:
     for i, row in enumerate(rows):
         where = f"department #{i}"
         if not isinstance(row, dict):
-            errors.append(f"{where}: 必須是物件")
+            errors.append(f"{where}: must be an object")
             continue
         dept_id = row.get("dept_id")
         name = row.get("name")
         aliases = row.get("aliases", [])
         if not isinstance(dept_id, str) or not DEPT_ID_RE.fullmatch(dept_id):
-            errors.append(f"{where}: dept_id {dept_id!r} 不合 ^[a-z][a-z0-9_]*$")
+            errors.append(f"{where}: dept_id {dept_id!r} does not match ^[a-z][a-z0-9_]*$")
             continue
         if not isinstance(name, str) or not normalize(name):
-            errors.append(f"{where} ({dept_id}): name 不可為空")
+            errors.append(f"{where} ({dept_id}): name must not be empty")
             continue
         if not isinstance(aliases, list) or not all(isinstance(a, str) for a in aliases):
-            errors.append(f"{where} ({dept_id}): aliases 必須是字串陣列")
+            errors.append(f"{where} ({dept_id}): aliases must be an array of strings")
             continue
         norm = normalize(name)
         if dept_id in seen_ids:
-            errors.append(f"部門 dept_id 重複：{dept_id!r}")
+            errors.append(f"department dept_id duplicated: {dept_id!r}")
             continue
         if norm in seen_names:
-            errors.append(f"部門 name 重複：{norm!r}")
+            errors.append(f"department name duplicated: {norm!r}")
             continue
         seen_ids.add(dept_id)
         seen_names.add(norm)
@@ -148,10 +148,10 @@ def load_departments(path: str | Path) -> list[Department]:
                 continue
             prev = alias_owner.get(key)
             if prev is not None and prev != d.dept_id:
-                errors.append(f"部門 alias {alias!r} 同時屬於 {prev!r} 與 {d.dept_id!r}")
+                errors.append(f"department alias {alias!r} belongs to both {prev!r} and {d.dept_id!r}")
             alias_owner[key] = d.dept_id
     if errors:
-        raise ValueError(_format_errors("部門定義驗證失敗", errors))
+        raise ValueError(_format_errors("departments validation failed", errors))
     return departments
 
 
@@ -196,13 +196,13 @@ def build_people(
         fname, lname = _text(u.fname), _text(u.lname)
         extension = _text(u.default_extension)
         if not fname or not lname:
-            log.warning("%s: fname/lname 不全，跳過", label)
+            log.warning("%s: incomplete fname/lname, skipped", label)
             continue
         if not extension:
-            log.warning("%s: default_extension 空，跳過", label)
+            log.warning("%s: empty default_extension, skipped", label)
             continue
         if pid in seen_pids:
-            errors.append(f"person pid 重複：{pid!r}（{label}）")
+            errors.append(f"person pid duplicated: {pid!r} ({label})")
             continue
         seen_pids.add(pid)
         p = Person(
@@ -222,11 +222,12 @@ def build_people(
             continue
         people.append(p)
     if errors:
-        raise ValueError(_format_errors("名冊驗證失敗", errors))
+        raise ValueError(_format_errors("roster validation failed", errors))
     if not people:
         raise ValueError(
-            f"名冊 0 人（source_directory={source_directory!r}）："
-            "拒絕以空名冊啟動——directory 被 rename／權限不對時每一通都會靜默轉總機"
+            f"roster is empty (source_directory={source_directory!r}): refusing to"
+            " start - if the directory was renamed or permissions broke, every"
+            " call would silently fall to the operator"
         )
     for p in people:
         build_person(p)
@@ -255,21 +256,21 @@ def load_aliases(
         log.info("aliases: %s not found (0 entries)", resolved)
         return {}
     except OSError as exc:
-        raise ValueError(f"aliases 讀取失敗 {resolved}：{exc}") from exc
+        raise ValueError(f"failed to read aliases file {resolved}: {exc}") from exc
     except json.JSONDecodeError as exc:
-        raise ValueError(f"aliases 不是合法 JSON {resolved}：{exc}") from exc
+        raise ValueError(f"aliases file {resolved} is not valid JSON: {exc}") from exc
 
     errors: list[str] = []
     if not isinstance(data, dict):
-        raise ValueError(f"aliases {resolved}：頂層必須是物件")
+        raise ValueError(f"aliases {resolved}: top level must be an object")
     source = data.get("source_directory")
     if not isinstance(source, str) or not source:
-        errors.append("source_directory 必填（必須逐字等於名冊的 userman_directories.name）")
+        errors.append("source_directory is required (must equal the roster's userman_directories.name)")
     elif source != source_directory:
-        errors.append(f"source_directory {source!r} 與名冊 {source_directory!r} 不符")
+        errors.append(f"source_directory {source!r} does not match the roster's {source_directory!r}")
     rows = data.get("aliases")
     if not isinstance(rows, list):
-        raise ValueError(_format_errors("aliases 驗證失敗", errors + ["aliases 必須是陣列"]))
+        raise ValueError(_format_errors("aliases validation failed", errors + ["aliases must be an array"]))
 
     known = set(pids)
     mapping: dict[str, list[str]] = {}
@@ -277,38 +278,38 @@ def load_aliases(
     for i, row in enumerate(rows):
         where = f"aliases[{i}]"
         if not isinstance(row, dict):
-            errors.append(f"{where}: 必須是 {{user_id, aliases}} 物件")
+            errors.append(f"{where}: must be a {{user_id, aliases}} object")
             continue
         user_id = row.get("user_id")
         if not isinstance(user_id, str) or not user_id.strip():
-            errors.append(f"{where}: user_id 必填（userman_users.id 的字串）")
+            errors.append(f"{where}: user_id is required (the string form of userman_users.id)")
             continue
         if user_id in seen_ids:
-            errors.append(f"{where}: user_id {user_id!r} 重複")
+            errors.append(f"{where}: user_id {user_id!r} duplicated")
             continue
         seen_ids.add(user_id)
         raw = row.get("aliases")
         if not isinstance(raw, list) or not raw:
-            errors.append(f"{where} ({user_id}): aliases 至少要 1 個非空字串")
+            errors.append(f"{where} ({user_id}): aliases needs at least 1 non-empty string")
             continue
         aliases: list[str] = []
         for alias in raw:
             if not isinstance(alias, str) or not alias.strip():
-                errors.append(f"{where} ({user_id}): alias {alias!r} 是空字串或非字串")
+                errors.append(f"{where} ({user_id}): alias {alias!r} is empty or not a string")
                 continue
             if _has_control(alias):
-                errors.append(f"{where} ({user_id}): alias {alias!r} 含控制字元")
+                errors.append(f"{where} ({user_id}): alias {alias!r} contains control characters")
                 continue
             if alias not in aliases:
                 aliases.append(alias)
         if not aliases:
             continue
         if user_id not in known:
-            errors.append(f"{where}: 孤兒 alias user_id={user_id!r}（名冊找不到，離職請一併刪除）")
+            errors.append(f"{where}: orphan alias user_id={user_id!r} (not in the roster; remove it when the person leaves)")
             continue
         mapping[user_id] = aliases
     if errors:
-        raise ValueError(_format_errors("aliases 驗證失敗", errors))
+        raise ValueError(_format_errors("aliases validation failed", errors))
 
     entries = sum(len(v) for v in mapping.values())
     log.info("aliases: %s (%d entries / %d people)", resolved, entries, len(mapping))
@@ -323,7 +324,7 @@ def _read_amp_conf(path: Path) -> tuple[dict[str, str], str]:
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
-        return {}, f"{path} 不可讀（{exc.strerror or exc}）"
+        return {}, f"{path} is not readable ({exc.strerror or exc})"
     found: dict[str, str] = {}
     for line in text.splitlines():
         m = _AMP_LINE_RE.match(line)
@@ -361,9 +362,9 @@ def resolve_db_config(
     else:
         missing_amp = [AMP_KEYS[f] for f in DB_FIELDS]
     raise RuntimeError(
-        "資料庫設定不完整，拒絕啟動："
-        f".env 缺 {', '.join(missing_env)}；"
-        f"{conf_path} 缺 {', '.join(missing_amp)}" + (f"（{problem}）" if problem else "")
+        "incomplete database config, refusing to start:"
+        f" .env missing {', '.join(missing_env)};"
+        f" {conf_path} missing {', '.join(missing_amp)}" + (f" ({problem})" if problem else "")
     )
 
 
@@ -381,13 +382,13 @@ def fetch_users(db: DbConfig, source_directory: str) -> list[PbxUser]:
             read_timeout=10,
         )
     except pymysql.MySQLError as exc:
-        raise RuntimeError(f"連線 PBX 資料庫失敗（{db}）：{exc}") from exc
+        raise RuntimeError(f"failed to connect to the PBX database ({db}): {exc}") from exc
     try:
         with conn.cursor() as cur:
             cur.execute(USERS_SQL, {"source_directory": source_directory})
             rows = cur.fetchall()
     except pymysql.MySQLError as exc:
-        raise RuntimeError(f"查詢 userman_users 失敗（{db}）：{exc}") from exc
+        raise RuntimeError(f"failed to query userman_users ({db}): {exc}") from exc
     finally:
         conn.close()
     return [PbxUser(**row) for row in rows]
@@ -411,7 +412,7 @@ def load_from_pbx(
     departments = load_departments(departments_path)
     if users is None:
         if db is None:
-            raise ValueError("load_from_pbx 需要 users 或 db 其中一個")
+            raise ValueError("load_from_pbx needs either users or db")
         users = fetch_users(db, source_directory)
     people = build_people(source_directory, users=users, departments=departments)
     aliases = (
@@ -435,4 +436,4 @@ def load_from_pbx(
 
 
 def _format_errors(title: str, errors: list[str]) -> str:
-    return title + "：\n" + "\n".join(f"  - {e}" for e in errors)
+    return title + ":\n" + "\n".join(f"  - {e}" for e in errors)
