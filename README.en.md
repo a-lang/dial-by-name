@@ -18,7 +18,7 @@ A Chinese-language "say a name / department → extension" layer for [FreePBX](h
 | Speaking a Chinese name / department → extension on FreePBX | ✅ This project's target scenario |
 | Works right after cloning | ❌ Reference implementation; you must wire userman (FreePBX's user directory) / dialplan / the 19 sound files yourself |
 | English names, multiple languages | ❌ Chinese only for now |
-| Fully off-device voice | ⚠️ Only speech-to-text (STT) goes off-device (ElevenLabs; `.env` can switch to OpenRouter); decisions are 100% local |
+| Fully off-device voice | ⚠️ Only speech-to-text (STT) goes off-device (ElevenLabs; `.env` can switch to OpenRouter / Gemini); decisions are 100% local |
 | High concurrency | ❌ At most 4 concurrent calls; sessions time out and are swept after 20 s (see Known limitations) |
 | Commercial integration | ⚠️ AGPL-3.0-or-later — a copyleft (viral) license; read [`LICENSE`](LICENSE) first before integrating |
 
@@ -28,9 +28,10 @@ A Chinese-language "say a name / department → extension" layer for [FreePBX](h
 |---|---|
 | FreePBX / Asterisk 22+ | Paste the dialplan into `extensions_custom.conf`; the roster comes from FreePBX userman |
 | `uv` + Python 3.11 | The deployment tree's `.venv` is created by `uv sync` |
-| Outbound 443 (WSS to `api.elevenlabs.io`; OpenRouter mode uses HTTPS to `openrouter.ai`) | The only external dependency; if it can't connect, every call goes `fallback` → operator |
+| Outbound 443 (WSS to `api.elevenlabs.io`; OpenRouter mode uses HTTPS to `openrouter.ai`, Gemini mode uses HTTPS to `generativelanguage.googleapis.com`) | The only external dependency; if it can't connect, every call goes `fallback` → operator |
 | `ELEVENLABS_API_KEY` | Only in the deployment tree's `.env`: mode 600, never committed |
 | `OPENROUTER_API_KEY` | Only when `AGI_STT_PROVIDER=openrouter`; same `.env` rules (mode 600, never committed) |
+| `GEMINI_API_KEY` | Only when `AGI_STT_PROVIDER=gemini`; same `.env` rules (mode 600, never committed) |
 | Read-only DB access | `/etc/freepbx.conf` readable, or the four `DBN_MYSQL_*` keys in `.env`; if neither works the server refuses to start |
 | Writable `recordings/` | `Record()` / `MixMonitor()` does not create directories; missing = recording fails |
 
@@ -157,11 +158,12 @@ userman mode (step 5), the dialplan snippet (step 7), and a smoke-test call (ste
 
 ## STT providers and models
 
-Three STT providers are supported:
+Four STT providers are supported:
 
 - **`elevenlabs-realtime`** — default when unset; streaming, transcribes while capturing
 - **`elevenlabs-batch`** — batch; transcribes the whole file after capture ends
 - **`openrouter`** — batch; model switchable
+- **`gemini`** — batch; model required, no default (`AGI_STT_MODEL`, e.g. `gemini-transcribe-1`)
 
 The recommended configuration is `openrouter` + `microsoft/mai-transcribe-2.5`: it makes no
 assumptions about the caller's endpoint type; live-test results are in

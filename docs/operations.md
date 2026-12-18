@@ -49,7 +49,7 @@ tail -n 5 out/agi.log   # 必須看到 roster: source='Test Directory' people=N 
 - userman 模式：`AGI_PBX_DB=1 AGI_SOURCE_DIRECTORY='<你的 directory 名>' scripts/agi.sh start`
   （`AGI_ALIASES`／`AGI_DEPARTMENTS` 可換路徑）；回滾＝拿掉 `AGI_PBX_DB` 重啟。
 - 換 STT provider／模型（正式通話）：`.env` 設 `AGI_STT_PROVIDER`＋`AGI_STT_MODEL`
-  （openrouter 必填、缺了拒絕啟動；elevenlabs-batch 可選、預設 `scribe_v2`），
+  （openrouter、gemini 必填、缺了拒絕啟動；elevenlabs-batch 可選、預設 `scribe_v2`），
   `scripts/agi.sh restart`；回滾＝拿掉那行重啟。矩陣與定案建議見 [`stt.md`](stt.md)。
   批次模式來電者在 processing 播音後多等轉錄時間；實撥場次用
   `scripts/calls.py stats` 的 `stt.provider` 行判讀延遲。
@@ -108,7 +108,9 @@ jsonl: 2026-11-26T09:59:58+08:00  /opt/dial-by-name/out/calls/20261126.jsonl
 ```bash
 cd /opt/dial-by-name
 cp -p .env /tmp/dbn.env.bak
-sed -i '/^ELEVENLABS_API_KEY=/s/=.*/=/' .env   # 清空值，不刪行
+sed -i '/^ELEVENLABS_API_KEY=/s/=.*/=/' .env   # AGI_STT_PROVIDER=elevenlabs-realtime／elevenlabs-batch（未設＝預設）
+# sed -i '/^OPENROUTER_API_KEY=/s/=.*/=/' .env  # AGI_STT_PROVIDER=openrouter
+# sed -i '/^GEMINI_API_KEY=/s/=.*/=/' .env      # AGI_STT_PROVIDER=gemini
 scripts/agi.sh restart
 # 撥一通 → out/calls/YYYYMMDD.jsonl 該輪應見 "stt_status":"auth"、"decision":{"action":"fallback"} → 總機
 mv /tmp/dbn.env.bak .env && scripts/agi.sh restart
@@ -155,7 +157,8 @@ sudo journalctl -u dial-by-name-agi --no-pager | grep "roster: source" | tail -1
 
 注意事項：
 
-- `EnvironmentFile` 只為 `ELEVENLABS_API_KEY`（`.env` 權限 600、owner root）；
+- `EnvironmentFile` 提供所選 provider 的 API key（`ELEVENLABS_API_KEY`／`OPENROUTER_API_KEY`／
+  `GEMINI_API_KEY`）與 `DBN_MYSQL_*`（`.env` 權限 600、owner root）；
   名冊模式由 `ExecStart` 的 flag 決定，`AGI_*` 環境變數是 wrapper 專用。
 - `ExecReload` SIGHUP＝只換名冊；**改程式碼仍需 restart**（新進程）。
 - `Restart=on-failure` 是對無聲死亡的防護，但**不能取代健康判定**——systemd 模式的權威是

@@ -17,8 +17,8 @@
 #   AGI_DIRECTORY     名冊 JSON，預設 data/people.json（AGI_PBX_DB=0 時）
 #   AGI_ALIASES       aliases.json，預設 data/aliases.json（userman 模式）
 #   AGI_DEPARTMENTS   部門定義，預設 data/departments.json（userman 模式）
-#   AGI_STT_PROVIDER  elevenlabs-realtime（預設）／elevenlabs-batch／openrouter
-#   AGI_STT_MODEL     批次 STT 模型（僅批次 provider；openrouter 無預設、必填，
+#   AGI_STT_PROVIDER  elevenlabs-realtime（預設）／elevenlabs-batch／openrouter／gemini
+#   AGI_STT_MODEL     批次 STT 模型（僅批次 provider；openrouter、gemini 無預設、必填，
 #                     缺了 agi_server 拒絕啟動；配 realtime 會被 agi_server 拒絕）
 # 其餘參數會原樣傳給 agi_server.py（例：scripts/agi.sh start --listen 127.0.0.1:4573）
 
@@ -73,7 +73,7 @@ server_args() {
   else
     mode_args=(--directory "$DIRECTORY")
   fi
-  # 空值不傳 → agi_server 的預設（elevenlabs-realtime、各 adapter 自己的模型）不變
+  # 空值不傳 → 用 agi_server 預設（elevenlabs-realtime）；openrouter／gemini 的 model 必填
   local -a stt_args=()
   [[ -n "$STT_PROVIDER" ]] && stt_args+=(--stt-provider "$STT_PROVIDER")
   [[ -n "$STT_MODEL" ]] && stt_args+=(--stt-model "$STT_MODEL")

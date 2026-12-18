@@ -89,3 +89,35 @@ def test_default_provider_is_elevenlabs(tmp_path, monkeypatch):
 
     assert seen["provider"] == "elevenlabs"
     assert seen["model"] is None
+
+
+def test_gemini_missing_key_message(tmp_path, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "k")
+
+    with pytest.raises(SystemExit) as exc:
+        stt_batch.main(["--audio", str(_wav(tmp_path)), "--stt-provider", "gemini",
+                        "--stt-model", "gemini-transcribe-1"])
+
+    msg = str(exc.value)
+    assert "GEMINI_API_KEY" in msg
+    assert "ELEVENLABS_API_KEY" not in msg
+
+
+def test_gemini_missing_model_message(tmp_path, monkeypatch):
+    """gemini 沒有預設模型：沒給 --stt-model 要講清楚，不是靜默落淘汰模型。"""
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+
+    with pytest.raises(ValueError, match="has no default model"):
+        stt_batch.main(["--audio", str(_wav(tmp_path)), "--stt-provider", "gemini"])
+
+
+def test_help_mentions_gemini_and_no_default_model(capsys):
+    with pytest.raises(SystemExit) as exc:
+        stt_batch.main(["--help"])
+
+    assert exc.value.code == 0
+    compact = "".join(capsys.readouterr().out.split())
+    assert "elevenlabs,openrouter,gemini" in compact
+    assert "gemini:無預設、必填" in compact
+    assert "gemini:預設" not in compact

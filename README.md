@@ -18,7 +18,7 @@
 | FreePBX 上「講中文名字／部門 → 分機」 | ✅ 本專案的目標情境 |
 | clone 完就能用 | ❌ 參考實作；userman（FreePBX 使用者目錄）／dialplan／19 支音檔要自己接 |
 | 英文姓名、多語系 | ❌ 目前只做中文 |
-| 語音完全不外送 | ⚠️ 只有語音轉文字（STT）外送（ElevenLabs；`.env` 可切 OpenRouter）；決策 100% 本地 |
+| 語音完全不外送 | ⚠️ 只有語音轉文字（STT）外送（ElevenLabs；`.env` 可切 OpenRouter／Gemini）；決策 100% 本地 |
 | 高併發 | ❌ 同時處理上限 4 通、session 20 秒逾時自動清理（見已知限制） |
 | 商用整合 | ⚠️ AGPL-3.0-or-later——copyleft 授權（傳染性），商用整合先讀 [`LICENSE`](LICENSE) |
 
@@ -28,9 +28,10 @@
 |---|---|
 | FreePBX／Asterisk 22+ | dialplan 貼 `extensions_custom.conf`；名冊走 FreePBX userman |
 | `uv`＋Python 3.11 | 部署樹的 `.venv` 由 `uv sync` 產生 |
-| 對外 443（WSS 到 `api.elevenlabs.io`；OpenRouter 模式改 HTTPS 到 `openrouter.ai`） | 唯一外部依賴；連不出去＝每通 `fallback` → 總機 |
+| 對外 443（WSS 到 `api.elevenlabs.io`；OpenRouter 模式改 HTTPS 到 `openrouter.ai`、Gemini 模式改 HTTPS 到 `generativelanguage.googleapis.com`） | 唯一外部依賴；連不出去＝每通 `fallback` → 總機 |
 | `ELEVENLABS_API_KEY` | 只寫部署樹的 `.env`：權限 600、不入版控 |
 | `OPENROUTER_API_KEY` | 僅 `AGI_STT_PROVIDER=openrouter` 時需要；同樣只寫 `.env`、權限 600 |
+| `GEMINI_API_KEY` | 僅 `AGI_STT_PROVIDER=gemini` 時需要；同樣只寫 `.env`、權限 600 |
 | DB 唯讀存取 | `/etc/freepbx.conf` 可讀，或 `.env` 的 `DBN_MYSQL_*` 四鍵；兩邊都不成＝拒絕啟動 |
 | `recordings/` 可寫 | `Record()`／`MixMonitor()` 不會自建目錄；不存在＝錄音失敗 |
 
@@ -153,11 +154,12 @@ tail -n 5 out/agi.log
 
 ## STT 模型與 provider
 
-支援三種 STT provider：
+支援四種 STT provider：
 
 - **`elevenlabs-realtime`**——不設＝預設；串流，邊收音邊轉錄
 - **`elevenlabs-batch`**——批次；轉完收音再整檔轉錄
 - **`openrouter`**——批次；模型可換
+- **`gemini`**——批次；模型必填、無預設（`AGI_STT_MODEL`，建議 `gemini-transcribe-1`）
 
 **建議配置＝`openrouter`＋`microsoft/mai-transcribe-2.5`**：對終端類型零假設，實測見
 [`docs/stt.md`](docs/stt.md)。

@@ -19,7 +19,7 @@ STT 的 401→hangup 語意；生產路徑是兩相協議（`handle_start` → �
 `handle_result` 拿到 transcript 後仍走它，search／候選 carry／decide 只有一份實作。
 Realtime 的傳輸層失敗（401、WS 中斷、沉默）在 `handle_result` 就先分流，見該函式。
 
-批次 STT（`--stt-provider elevenlabs-batch|openrouter`）：`start` 只登記 session
+批次 STT（`--stt-provider elevenlabs-batch|openrouter|gemini`）：`start` 只登記 session
 （`stream=False`，不開 WS），`result` 進門才用同一個 `handle_turn` 整檔轉錄＋決策。
 """
 

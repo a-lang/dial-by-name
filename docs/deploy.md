@@ -20,11 +20,11 @@
 | 2 | `git`＋`uv` | `git --version && uv --version`。缺 `uv`：`curl -LsSf https://astral.sh/uv/install.sh \| sh`（裝完重開 shell） |
 | 3 | 服務帳號 | **`root`**（部署樹管理與 AGI 服務同帳號）；`recordings/` 例外維持 asterisk 可寫，見下節矩陣 |
 | 4 | 操作帳號＝`root` | 部署全程以 root 直接操作；`fwconsole` 本來就只有 root 能跑 |
-| 5 | 對外 443（WSS 到 `api.elevenlabs.io`） | 唯一外部依賴；連不出去＝每通 `fallback` → **總機**（不是掛線） |
+| 5 | 對外 443（WSS 到 `api.elevenlabs.io`；OpenRouter／Gemini 批次模式改 HTTPS 到 `openrouter.ai`／`generativelanguage.googleapis.com`） | 唯一外部依賴；連不出去＝每通 `fallback` → **總機**（不是掛線） |
 | 6 | 本機 `127.0.0.1:4573` | Asterisk→AGI 走 loopback、僅本機；不必開防火牆，也不要對外 listen |
 | 7 | DB 唯讀存取 | `/etc/freepbx.conf` 可讀（root 恆可讀），或 `.env` 補齊 `DBN_MYSQL_*` 四鍵；兩邊都不成＝拒絕啟動 |
 | 8 | FreePBX 設定面 | `DBN_OPERATOR` 的落點（總機分機／ring group）、Inbound Route／Custom Destination；貼法見 [`dialplan.md#snippet`](dialplan.md#snippet) |
-| 9 | `ELEVENLABS_API_KEY` | 只寫進部署樹的 `.env`（第 4 步），不進指令行、不進版控 |
+| 9 | `ELEVENLABS_API_KEY`（批次 provider 另依所選備 `OPENROUTER_API_KEY`／`GEMINI_API_KEY`） | 只寫進部署樹的 `.env`（第 4 步），不進指令行、不進版控 |
 
 <a id="account"></a>
 ## 部署目錄與服務帳號
@@ -133,6 +133,7 @@ DBN_MYSQL_USER=dbn_ro
 DBN_MYSQL_PASS=
 DBN_MYSQL_DB=asterisk
 OPENROUTER_API_KEY=
+GEMINI_API_KEY=
 AGI_STT_PROVIDER=
 AGI_STT_MODEL=
 EOF
@@ -145,11 +146,15 @@ chmod 600 .env
   拿掉這兩行則退回 `data/people.json` 示範名冊（40 人，僅供離線開發）。
 - `DBN_MYSQL_*` 四鍵全有才用；缺任一 fallback `/etc/freepbx.conf`（root 恆可讀），
   兩邊都不齊或連線失敗 → 拒絕啟動。
-- `AGI_STT_PROVIDER`＝正式通話的 STT（不設或空＝`elevenlabs-realtime` 預設行為）；
-  `AGI_STT_MODEL` 僅批次 provider 有意義。三 provider 矩陣、定案模型建議、
-  切換與回滾語法見 [`stt.md`](stt.md)。
+- `AGI_STT_PROVIDER`＝正式通話的 STT（不設或空＝`elevenlabs-realtime` 預設行為；可設
+  `elevenlabs-batch`／`openrouter`／`gemini`）；`AGI_STT_MODEL` 僅批次 provider 有意義。
+  四 provider 矩陣、定案模型建議、切換與回滾語法見 [`stt.md`](stt.md)。
 - `OPENROUTER_API_KEY` 僅 `AGI_STT_PROVIDER=openrouter` 時必填（缺了拒絕啟動）；
   同 provider 的 `AGI_STT_MODEL` 也必填（openrouter 無預設模型，缺了拒絕啟動）。
+- `GEMINI_API_KEY` 僅 `AGI_STT_PROVIDER=gemini` 時必填（缺了拒絕啟動）；
+  同 provider 的 `AGI_STT_MODEL` 也必填（gemini 無預設模型，缺了拒絕啟動；建議
+  `gemini-transcribe-1`）。切成 Gemini：`AGI_STT_PROVIDER=gemini`＋
+  `AGI_STT_MODEL=gemini-transcribe-1`＋`GEMINI_API_KEY`。
 
 <a id="aliases"></a>
 ### 5. `data/aliases.json`（userman 名冊的別名 sidecar）

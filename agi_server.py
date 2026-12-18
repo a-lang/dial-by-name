@@ -54,7 +54,7 @@ from dialname.turns import TurnManager
 
 log = logging.getLogger("dialname.agi")
 
-STT_PROVIDERS = ("elevenlabs-realtime", "elevenlabs-batch", "openrouter")
+STT_PROVIDERS = ("elevenlabs-realtime", "elevenlabs-batch", "openrouter", "gemini")
 # 批次 STT 單次呼叫上限：AGI handler deadline 25 秒、OpenRouter 上游 60 秒，
 # 12 秒讓 `result` 一定在 deadline 前回來（逾時走 handle_turn 的 retry 語意）。
 BATCH_STT_TIMEOUT = 12.0
@@ -206,8 +206,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--stt-provider", choices=STT_PROVIDERS, default="elevenlabs-realtime",
                     help="STT 來源（預設 elevenlabs-realtime＝收音期間開 WS；批次＝result 整檔轉錄）")
     ap.add_argument("--stt-model",
-                    help="批次 STT 模型（僅 elevenlabs-batch／openrouter；"
-                         "openrouter 無預設、必填，缺了拒絕啟動）")
+                    help="批次 STT 模型（僅 elevenlabs-batch／openrouter／gemini；"
+                         "openrouter、gemini 無預設、必填）")
     args = ap.parse_args(argv)
 
     if args.pbx_db and not args.source_directory:
@@ -222,7 +222,8 @@ def main(argv: list[str] | None = None) -> int:
     batch = args.stt_provider != "elevenlabs-realtime"
     # Realtime 的模型由 stt_realtime 寫死（scribe_v3_live），--stt-model 無處可去。
     if args.stt_model and not batch:
-        ap.error("--stt-model only applies to batch providers (--stt-provider elevenlabs-batch/openrouter)")
+        ap.error("--stt-model only applies to batch providers"
+                 " (--stt-provider elevenlabs-batch/openrouter/gemini)")
     # 啟動失敗＝拒絕啟動：key 缺了就不要收話，否則每一輪都只能落總機。
     if args.stt_provider == "elevenlabs-batch" and not os.environ.get("ELEVENLABS_API_KEY"):
         raise SystemExit("--stt-provider elevenlabs-batch requires ELEVENLABS_API_KEY"
@@ -230,10 +231,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.stt_provider == "openrouter" and not os.environ.get("OPENROUTER_API_KEY"):
         raise SystemExit("--stt-provider openrouter requires OPENROUTER_API_KEY"
                          " (set it in .env or the environment)")
+    if args.stt_provider == "gemini" and not os.environ.get("GEMINI_API_KEY"):
+        raise SystemExit("--stt-provider gemini requires GEMINI_API_KEY"
+                         " (set it in .env or the environment)")
     # openrouter 沒有預設模型（聚合器、模型矩陣會變）；不指定會靜默落在淘汰模型上。
     if args.stt_provider == "openrouter" and not (args.stt_model or "").strip():
         raise SystemExit("--stt-provider openrouter has no default model: set AGI_STT_MODEL"
                          " in .env (e.g. microsoft/mai-transcribe-2.5)")
+    # gemini 同樣沒有預設模型（Transcribe 2026-12 才改版一次）；缺了拒絕啟動。
+    if args.stt_provider == "gemini" and not (args.stt_model or "").strip():
+        raise SystemExit("--stt-provider gemini has no default model: set AGI_STT_MODEL"
+                         " in .env (e.g. gemini-transcribe-1)")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     host, _, port = args.listen.rpartition(":")
@@ -246,8 +254,10 @@ def main(argv: list[str] | None = None) -> int:
     stt = None
     stt_provider = None
     if batch:
+        factory_provider = ("elevenlabs" if args.stt_provider == "elevenlabs-batch"
+                            else args.stt_provider)
         stt = make_stt_client(
-            "elevenlabs" if args.stt_provider == "elevenlabs-batch" else "openrouter",
+            factory_provider,
             model=args.stt_model,
             timeout=BATCH_STT_TIMEOUT,
         )

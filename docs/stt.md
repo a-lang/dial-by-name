@@ -16,10 +16,14 @@
 | `elevenlabs-realtime`（不設＝預設） | 串流：`start` 開 WS 邊收邊轉 | `scribe_v3_live`（寫死在 `stt_realtime.py`，`AGI_STT_MODEL` 無效） | `ELEVENLABS_API_KEY` | `MixMonitor` 旁路 side wav | ✗ 依賴來電端 AEC |
 | `elevenlabs-batch` | 批次：`result` 進門整檔轉錄 | `scribe_v2`（code 預設，`AGI_STT_MODEL` 可換） | `ELEVENLABS_API_KEY` | `Record` 主檔 | ✓ 任何終端 |
 | `openrouter` | 批次：`result` 進門整檔轉錄 | **無預設**——`.env` 必須設 `AGI_STT_MODEL`，缺了拒絕啟動（曾為已淘汰的 `cohere/transcribe-2`，2026-12-17 移除） | `OPENROUTER_API_KEY` | `Record` 主檔 | ✓ 任何終端 |
+| `gemini` | 批次：`result` 進門整檔轉錄 | **無預設**——`.env` 必須設 `AGI_STT_MODEL`，缺了拒絕啟動（建議值 `gemini-transcribe-1`） | `GEMINI_API_KEY` | `Record` 主檔 | ✓ 任何終端 |
 
-- **三條路徑都綁定 `language=zh`**（realtime 的 WS `language_code`、兩個批次的 multipart
-  `language`／`language_code`），內建於 code、非 `.env` 選項——沒有它，模型的語言自動偵測
-  會把短音幻聽成跨語言同音詞（始末見 [`../CHANGELOG.md`](../CHANGELOG.md) 2026-12-16 節）。
+- **四條路徑都自報語言**（realtime 的 WS `language_code`、`elevenlabs-batch`／`openrouter`
+  的 multipart `language`／`language_code` 為 `zh`；`gemini` 的
+  `generation_config.transcription_config.language_codes` 為 `["cmn-Hans-CN"]`，官方支援表
+  的 Mandarin BCP-47、沒有 TW／Hant 變體），內建於 code、非 `.env` 選項——沒有它，模型的
+  語言自動偵測會把短音幻聽成跨語言同音詞（始末見 [`../CHANGELOG.md`](../CHANGELOG.md)
+  2026-12-16 節）；Gemini 輸出簡體由 `core.normalize` 收斂。
 - **串流 vs 批次的行為差異**：串流在收音期間就轉錄，`result` 進門時逐字稿幾乎已就緒
   （實測 p50 231ms）；批次在 `result` 進門才開始整檔轉錄，來電者在 processing 播音後
   多等轉錄時間（mai 實測 p50 680ms）。
@@ -48,6 +52,7 @@
 實撥：8 kHz 電話頻帶、20 通劇本（[`calls.md`](calls.md) §3），`language=zh` 基線。
 OpenRouter 批次三列為 2026-12-16 場次；realtime 基準列為 2026-12-17 場次（ElevenLabs
 WSS 直連、Firefox Web SIP Phone 收音，見 [`../CHANGELOG.md`](../CHANGELOG.md) 2026-12-17 節）。
+Gemini 批次尚未實撥（見 §4 SOP）。
 
 | 模型 | 冒煙 | 實撥 | 短音「阿明」 | 延遲 p50/p95 | 成本 | 判定 |
 |---|---|---|---|---|---|---|
@@ -55,6 +60,7 @@ WSS 直連、Firefox Web SIP Phone 收音，見 [`../CHANGELOG.md`](../CHANGELOG
 | `cohere/transcribe-2` | 全對含標點 | 6/8 快篩 | `阿姨` → hangup | 843/1956ms | ~$0.000025/s | 淘汰：短音聲學保真不足 |
 | `microsoft/mai-transcribe-2.5` | 全對含標點 | 17/18＋1 路徑漂移（目標皆正確）、9/9 route 全對 | `阿门` → 0.95 → route 3102 | 680/1490ms | ~$0.000028/s | 定案（觀察期）：對終端零假設，外線話務的正確選項 |
 | `stepfun/stepaudio-3-asr-max` | 全對含標點 | 17/18＋1 路徑漂移（目標皆正確） | `阿明` **逐字全對** → route 3102 | 1637/1892ms | ~$0.000167/s | 候選：高保真備援；延遲×2.4、成本×6 於 mai |
+| `gemini-transcribe-1`（Gemini 批次） | 未實測（見 §4 SOP） | 未實測（見 §4 SOP） | 未實測（見 §4 SOP） | 未實測（見 §4 SOP） | 未實測（見 §4 SOP） | 未實測（見 §4 SOP） |
 
 ### 中文辨識度對照（`language=zh` 基線逐字稿）
 
@@ -74,7 +80,7 @@ WSS 直連、Firefox Web SIP Phone 收音，見 [`../CHANGELOG.md`](../CHANGELOG
 —＝該場次未測。realtime 欄來自 Web SIP Phone 場次（乾淨收音）。
 
 **realtime（`scribe_v3_live`）保真度最高**——「阿明」「李佳蓉」都逐字聽對，是唯一全對
-「蓉」的模型；代價是收音依賴來電端 AEC（見 §1）。批次三家中「阿明」是唯一的
+「蓉」的模型；代價是收音依賴來電端 AEC（見 §1）。已實測批次三家中「阿明」是唯一的
 分水嶺——跨語言同音陷阱（amen）：stepfun 聽對本字、mai 同音詞靠拼音層兜底、cohere
 不可用詞出局；其餘難字 mai 與 stepfun 表現持平，mai 勝在延遲快 2.4 倍——mai 維持定案，
 stepfun 列高保真候選（mai 日後出現不可用詞時的現成備援）。
@@ -100,6 +106,14 @@ AGI_STT_PROVIDER=elevenlabs-batch
 AGI_STT_MODEL=<其他 ElevenLabs 模型>   # 省略＝scribe_v2
 ```
 
+**`gemini`（批次）**——`.env` 兩行；模型行必填（無預設，建議 `gemini-transcribe-1`），
+要換其他 Gemini Transcribe 模型才改；另需 `GEMINI_API_KEY`：
+
+```bash
+AGI_STT_PROVIDER=gemini
+AGI_STT_MODEL=gemini-transcribe-1
+```
+
 **`elevenlabs-realtime`（串流，預設）**——設 provider 一行即可；模型寫死在
 `stt_realtime.py`（`scribe_v3_live`），`AGI_STT_MODEL` 不可用（配了會被 `agi_server`
 拒絕），只需 `ELEVENLABS_API_KEY`。僅適合 Web SIP Phone 生態，外線話務勿用（見 §1
@@ -112,21 +126,24 @@ AGI_STT_PROVIDER=elevenlabs-realtime
 回滾＝拿掉 `AGI_STT_*` 兩行重啟（回 `elevenlabs-realtime` 預設行為）。
 
 - 金鑰 fail-fast：`elevenlabs-*` 檢查 `ELEVENLABS_API_KEY`、`openrouter` 檢查
-  `OPENROUTER_API_KEY`（缺了拒絕啟動）；只檢查所選 provider 對應的 key。
-- `openrouter` **沒有預設模型**：`AGI_STT_MODEL` 缺了同樣拒絕啟動——聚合器的模型
-  矩陣會變（首個預設 `cohere/transcribe-2` 已被實撥淘汰），靜默 fallback 的風險
-  大於強制顯式。定案：`microsoft/mai-transcribe-2.5`。
+  `OPENROUTER_API_KEY`、`gemini` 檢查 `GEMINI_API_KEY`（缺了拒絕啟動）；只檢查所選
+  provider 對應的 key。
+- `openrouter`／`gemini` **沒有預設模型**：`AGI_STT_MODEL` 缺了同樣拒絕啟動——
+  OpenRouter 聚合器的模型矩陣會變（首個預設 `cohere/transcribe-2` 已被實撥淘汰），
+  Gemini Transcribe 2026-12 才改版一次，把模型寫死在 code 等於賭它不再改版；
+  強制顯式讓靜默落在淘汰模型的風險歸零。建議配置：OpenRouter
+  `microsoft/mai-transcribe-2.5`、Gemini `gemini-transcribe-1`。
 - OpenRouter 可用模型查詢（免 key）：
   `curl -fsS https://openrouter.ai/api/v1/audio/transcriptions/models`
 - 離線冒煙（不動 PBX）：
   `uv run python stt_batch.py --audio sounds/zh/test_8k.wav --stt-provider elevenlabs --stt-model <id>`
-  （openrouter 同指令換 provider）
+  （openrouter／gemini 同指令換 provider，`--stt-model` 皆必填）
 - 實撥場次的 provider 與延遲判讀：`scripts/calls.py stats` 的 `stt.provider` 行。
 
 <a id="sop"></a>
 ## 4. 測試新模型的 SOP
 
-1. 離線冒煙：`uv run python stt_batch.py --audio sounds/zh/test_8k.wav --stt-provider <elevenlabs|openrouter> --stt-model <id>`
+1. 離線冒煙：`uv run python stt_batch.py --audio sounds/zh/test_8k.wav --stt-provider <elevenlabs|openrouter|gemini> --stt-model <id>`
 2. 快篩 8 通：#11 #5 #6 #15（失效熱區）＋ #1 #3 #9 #17（control），專屬日誌
    `AGI_LOGS=out/calls/<場次> scripts/agi.sh restart`，台詞照 [`calls.md`](calls.md) §3
 3. 全過才排全場 19 通驗收，`scripts/calls.py compare` 判讀

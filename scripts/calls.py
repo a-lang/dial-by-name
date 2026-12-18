@@ -1026,7 +1026,7 @@ VARIANT_KINDS = ("人名同音", "動詞殘骸", "漏部門", "贅詞", "劇本�
 
 
 class ReplayKeyError(RuntimeError):
-    """沒有 ELEVENLABS_API_KEY：停下回報，不造假逐字稿。"""
+    """沒有所選 provider 的 API key：停下回報，不造假逐字稿。"""
 
 
 def _load_env_file(path: Path | None = None) -> None:
@@ -1434,15 +1434,18 @@ def _print_ab(arms: list[dict]) -> None:
 def _open_stt(factory, terms: list[str], provider: str = "elevenlabs", model: str | None = None):
     if factory is not None:
         return factory(terms)
-    if provider == "openrouter" and not (model or "").strip():
+    if provider in ("openrouter", "gemini") and not (model or "").strip():
+        example = {"openrouter": "microsoft/mai-transcribe-2.5",
+                   "gemini": "gemini-transcribe-1"}[provider]
         raise ReplayKeyError(
-            "openrouter 沒有預設模型：請用 --stt-model 指定"
-            "（例如 microsoft/mai-transcribe-2.5），沒有 model 不重播。"
+            f"{provider} 沒有預設模型：請用 --stt-model 指定"
+            f"（例如 {example}），沒有 model 不重播。"
         )
     _load_env_file()
     client = make_stt_client(provider, model=model, keyterms=terms)
     if not client.api_key:
-        env = "OPENROUTER_API_KEY" if provider == "openrouter" else "ELEVENLABS_API_KEY"
+        env = {"openrouter": "OPENROUTER_API_KEY",
+               "gemini": "GEMINI_API_KEY"}.get(provider, "ELEVENLABS_API_KEY")
         raise ReplayKeyError(
             f"{env} 未設定：請設環境變數或寫進專案根目錄的 .env"
             "（權限 600、不入版控）。沒有 key 不重播，也不造假逐字稿。"
@@ -1593,10 +1596,10 @@ def main(argv: list[str] | None = None) -> int:
         "replay", help="L2：場次 wav 重跑 STT → 決策；需 provider 的 API key（預設 ELEVENLABS_API_KEY）"
     )
     p_replay.add_argument("log", help="AGI 日誌 .jsonl 或場次目錄")
-    p_replay.add_argument("--stt-provider", choices=("elevenlabs", "openrouter"),
+    p_replay.add_argument("--stt-provider", choices=("elevenlabs", "openrouter", "gemini"),
                           default="elevenlabs", help="批次 STT provider（預設 elevenlabs）")
     p_replay.add_argument("--stt-model",
-                          help="批次模型 slug（elevenlabs: 預設 scribe_v2；openrouter: 無預設、必填）")
+                          help="批次模型 slug（elevenlabs: 預設 scribe_v2；openrouter、gemini: 無預設、必填）")
     p_replay.add_argument(
         "--keyterms", action="store_true",
         help="把名冊姓名／別名／部門詞當 keyterms 提示傳給 STT",

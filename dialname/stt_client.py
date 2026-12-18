@@ -38,7 +38,7 @@ class SttAuthError(SttError):
 
 
 class SttRequestError(SttError):
-    """請求參數被拒（ElevenLabs 422／OpenRouter 400）：multipart 或欄位格式不被接受。"""
+    """請求參數被拒（ElevenLabs 422／OpenRouter 400／Gemini 400）：multipart 或欄位格式不被接受。"""
 
 
 @dataclass
@@ -119,8 +119,8 @@ def make_stt_client(provider: str, *, model: str | None = None,
                     timeout: float | None = None):
     """依 provider 建批次 STT client；未知 provider → `ValueError`。
 
-    `stt_openrouter` 只在選到 OpenRouter 時才 import：ElevenLabs 路徑不把
-    OpenRouter 拖進 import 圖（與 `httpx` 的 lazy import 同一個原則）。
+    `stt_openrouter`／`stt_gemini` 只在選到該 provider 時才 import：ElevenLabs
+    路徑不把其他 adapter 拖進 import 圖（與 `httpx` 的 lazy import 同一個原則）。
     """
     provider = (provider or "").strip().lower()
     kwargs = {} if timeout is None else {"timeout": timeout}
@@ -137,6 +137,14 @@ def make_stt_client(provider: str, *, model: str | None = None,
         if keyterms:
             print("warning: OpenRouter models do not support keyterms; ignored.", file=sys.stderr)
         return OpenRouterSttClient(model=model, **kwargs)
+    if provider == "gemini":
+        from .stt_gemini import GeminiSttClient
+
+        # keyterms 不在 Gemini Interactions API 的設計範圍（spec Out of Scope）；不送。
+        if keyterms:
+            print("warning: Gemini models do not support keyterms; ignored.", file=sys.stderr)
+        return GeminiSttClient(model=model, **kwargs)
     raise ValueError(
-        f"unknown STT provider: {provider!r} (valid values: elevenlabs, openrouter)"
+        f"unknown STT provider: {provider!r}"
+        " (valid values: elevenlabs, openrouter, gemini)"
     )

@@ -18,6 +18,7 @@ import agi_server
 from dialname.agi import AgiProtocolError, AgiSession, run_session
 from dialname.core import load_directory
 from dialname.health import HEARTBEAT_MAX_AGE, latest_jsonl, read_health, write_heartbeat
+from dialname.stt_gemini import GeminiSttClient
 from dialname.stt_realtime import RealtimeUnavailable
 from dialname.turns import TurnManager
 
@@ -199,3 +200,98 @@ def test_latest_jsonl_reports_last_round_timestamp(tmp_path):
                     '{"ts":"2026-11-24T20:01:00+08:00"}\n', encoding="utf-8")
     assert latest_jsonl(logs) == (path, "2026-11-24T20:01:00+08:00")
     assert latest_jsonl(tmp_path / "missing") is None
+
+
+# --------------------------------------------------------------------------- #
+# gemini 批次 provider 接線：選項、fail-fast、無預設模型
+# --------------------------------------------------------------------------- #
+class _ReachedServer(Exception):
+    pass
+
+
+class _NoSweeper:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def start(self):
+        pass
+
+
+def _stop_before_listen(monkeypatch) -> None:
+    monkeypatch.setattr(agi_server, "Sweeper", _NoSweeper)
+
+    def raise_reached(*args, **kwargs):
+        raise _ReachedServer()
+
+    monkeypatch.setattr(agi_server, "make_server", raise_reached)
+    monkeypatch.setattr(agi_server.signal, "signal", lambda *a, **k: None)
+
+
+def _server_argv(tmp_path, *extra: str) -> list[str]:
+    return ["--directory", str(ROOT / "data" / "people.json"),
+            "--logs", str(tmp_path / "logs"),
+            "--health", str(tmp_path / "health.json"), *extra]
+
+
+def test_gemini_is_batch_provider_option():
+    assert "gemini" in agi_server.STT_PROVIDERS
+
+
+def test_gemini_requires_gemini_api_key(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "k")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+
+    with pytest.raises(SystemExit) as exc:
+        agi_server.main(["--stt-provider", "gemini"])
+
+    msg = str(exc.value)
+    assert "GEMINI_API_KEY" in msg
+    assert "ELEVENLABS_API_KEY" not in msg
+    assert "OPENROUTER_API_KEY" not in msg
+
+
+def test_gemini_requires_stt_model(monkeypatch):
+    """gemini 沒有預設模型：key 齊了但沒給 model → 拒絕啟動。"""
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+
+    with pytest.raises(SystemExit) as exc:
+        agi_server.main(["--stt-provider", "gemini"])
+
+    msg = str(exc.value)
+    assert "has no default model" in msg
+    assert "AGI_STT_MODEL" in msg
+    assert "gemini-transcribe-1" in msg
+
+
+def test_gemini_batch_client_uses_explicit_model(monkeypatch, tmp_path):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    seen = []
+
+    def factory(provider, **kwargs):
+        client = GeminiSttClient(model=kwargs.get("model"), http=object())
+        seen.append((provider, kwargs, client))
+        return client
+
+    monkeypatch.setattr(agi_server, "make_stt_client", factory)
+    _stop_before_listen(monkeypatch)
+
+    with pytest.raises(_ReachedServer):
+        agi_server.main(_server_argv(tmp_path, "--stt-provider", "gemini",
+                                     "--stt-model", "gemini-transcribe-2"))
+
+    provider, kwargs, client = seen[0]
+    assert provider == "gemini"
+    assert kwargs["timeout"] == agi_server.BATCH_STT_TIMEOUT
+    assert kwargs["model"] == "gemini-transcribe-2"
+    assert client.model == "gemini-transcribe-2"
+
+
+def test_stt_model_help_mentions_gemini_no_default(capsys):
+    with pytest.raises(SystemExit) as exc:
+        agi_server.main(["--help"])
+
+    assert exc.value.code == 0
+    compact = "".join(capsys.readouterr().out.split())
+    assert "gemini無預設、必填" in compact
+    assert "gemini-transcribe-1" not in compact

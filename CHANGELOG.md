@@ -9,6 +9,25 @@
 
 ## 2026-12-18
 
+### Added
+
+- **Gemini Transcribe 1 批次 STT provider（`gemini`）**：`.env` 設
+  `AGI_STT_PROVIDER=gemini`＋`AGI_STT_MODEL`（無預設、必填；缺了拒絕啟動）＋
+  `GEMINI_API_KEY` 即可改用 Google 第一方 STT；與 `elevenlabs-batch`／`openrouter`
+  同構的批次路徑（`result` 進門整檔轉錄、讀 `Record` 主檔、任何終端回音免疫），
+  模型字串不寫死在 code（建議值 `gemini-transcribe-1` 記在 `docs/stt.md` §3），缺
+  `GEMINI_API_KEY` 拒絕啟動。`dialname/stt_gemini.py` 以 inline base64
+  單一請求 `POST /v1beta/interactions`（平面欄位 `type`／`data`／`mime_type`；不送
+  `mode`＝verbatim、不送 keyterms），自報語言 `cmn-Hans-CN`（官方無 TW／Hant Mandarin
+  變體；簡體輸出由 `core.normalize` 收斂）；401/403→`SttAuthError`（提
+  `GEMINI_API_KEY`、不要重試）、400→`SttRequestError`、其他 ≥400→`SttError`。
+  離線冒煙實際輸出（8 kHz 電話頻帶、真 API）：
+  `uv run python stt_batch.py --audio sounds/zh/welcome.wav --stt-provider gemini --stt-model gemini-transcribe-1` →
+  `{"file": "welcome.wav", "transcript": "您好，请说出您要找的部门或姓名。", "lang": null}`。
+  決策層（`core.py` 評分／門檻／決策順序）零改動；同步 `docs/stt.md`（支援矩陣、實測
+  比較表 gemini 列標「未實測」、切換片段、測試 SOP）、`README.md`／`README.en.md`、
+  `docs/deploy.md`、`GLOSSARY.md`。
+
 ### Changed
 
 - **`docs/glossary.md` 搬到根目錄 `GLOSSARY.md`**：對齊 agent skills（Matt Pocock 技能組）
