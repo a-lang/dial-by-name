@@ -208,7 +208,7 @@ Full list and failure observability in [`docs/evaluation.md#limits`](docs/evalua
   - dev environment and regression discipline in [`CONTRIBUTING.md`](CONTRIBUTING.md)
 - **STT providers and models**: support matrix, live comparison, switching and the
   testing SOP in [`docs/stt.md`](docs/stt.md) (Chinese)
-- **Look up terms**: fields, enums, constants and abbreviations [`docs/glossary.md#abbreviations`](docs/glossary.md#abbreviations)
+- **Look up terms**: fields, enums, constants and abbreviations [`GLOSSARY.md#abbreviations`](GLOSSARY.md#abbreviations)
 
 ## License & provenance
 

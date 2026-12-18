@@ -26,7 +26,7 @@
 ## 2. 部門台詞（8 支）
 
 `dept-<dept_id>`＝部門名（例 `dept-sales`＝「業務部」）。**部門名不算個資**，可以直接播。
-`dept_id` 是 ASCII 路由鍵，同時是音檔尾碼與 dialplan label（見 [`glossary.md`](glossary.md)）。
+`dept_id` 是 ASCII 路由鍵，同時是音檔尾碼與 dialplan label（見 [`GLOSSARY.md`](../GLOSSARY.md)）。
 
 示範名冊的 8 支：`dept-sales`、`dept-cs`、`dept-rd`、`dept-fin`、`dept-wh`、`dept-adm`、
 `dept-hr`、`dept-it`。換名冊就換這 8 支，總數仍是 11＋部門數。

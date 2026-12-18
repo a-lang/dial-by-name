@@ -32,7 +32,7 @@ Candidate(person: Person, score: float, reasons: list[str])
 Decision(action, target, label, reason, speech: list[str], confidence, options)
 ```
 
-欄位與列舉值見 [`glossary.md`](glossary.md)；部門路由鍵 `dept_id` 的契約見
+欄位與列舉值見 [`GLOSSARY.md`](../GLOSSARY.md)；部門路由鍵 `dept_id` 的契約見
 [`architecture.md`](architecture.md)。
 
 ## 2. `start`：只登記，不設變數
@@ -68,7 +68,7 @@ Decision(action, target, label, reason, speech: list[str], confidence, options)
 | `DBN_TARGET` | `route` 是分機號、`route_dept` 是 `dept_id`；其餘空 | `2101`／`sales` |
 | `DBN_DEPT` | 只有 `route_dept` 時等於 `dept_id`；用來查 queue 與播 `dept-<id>` | `sales` |
 | `DBN_SPEECH` | 依序播放的 clip 名，`&` 分隔；空＝不說話 | `transferring&dept-sales` |
-| `DBN_REASON` | 決策理由（[`glossary.md`](glossary.md) §6）或傳輸層理由 | `direct:confident` |
+| `DBN_REASON` | 決策理由（[`GLOSSARY.md`](../GLOSSARY.md) §6）或傳輸層理由 | `direct:confident` |
 | `DBN_CANDS` | 候選 `pid:score&…`，給**下一輪**收斂用 | `u001:1.0&u002:0.85` |
 
 `DBN_CANDS` 是跨輪唯一的狀態載體：第二輪只講部門時，`result` 用它把上一輪候選收斂到

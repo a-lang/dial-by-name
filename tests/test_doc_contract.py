@@ -122,7 +122,7 @@ def test_documented_weights_match_core() -> None:
     """glossary 的 WEIGHTS 列舉必須等於 core.WEIGHTS。"""
     keys = {"char": "char", "partial": "char_partial", "sur": "sur",
             "length": "length", "given": "given", "initials": "initials"}
-    text = _read(ROOT / "docs" / "glossary.md") if (ROOT / "docs" / "glossary.md").is_file() else ""
+    text = _read(ROOT / "GLOSSARY.md") if (ROOT / "GLOSSARY.md").is_file() else ""
     lines = [line for line in text.splitlines() if "`WEIGHTS`" in line and "char" in line]
     if not lines:
         return  # 這個 repo 佈局沒有 glossary：沒有可對帳的文字

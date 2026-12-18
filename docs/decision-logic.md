@@ -173,7 +173,7 @@ userman 的欄位對映只認結構化的 `fname`＋`lname`（`displayname` 只�
 `default_extension` 是轉接目標，`department` 是自由文字、載入時解析成 `dept_id`，
 非空但對不到 → 載入錯誤。**只收 `source_directory` 指定的一個 directory 的人**
 （`auth` 不符者不進索引），避免跨目錄重複與測試目錄混入電話簿。逐欄來源見
-[`glossary.md`](glossary.md) §1。
+[`GLOSSARY.md`](../GLOSSARY.md) §1。
 
 **姓名拆分用 `lname`／`fname`，不切字串**：複姓（歐陽明）、西方名（David Wang）、只有名（Cher）
 三種情況用「顯示名第 1 個字＝姓」去猜都會錯；欄位沒有值時才退回 `name_key` 前後切。

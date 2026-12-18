@@ -198,7 +198,7 @@ tail -n 5 out/agi.log
   - AGI 契約 [`docs/agi-protocol.md`](docs/agi-protocol.md)
   - 開發環境與回歸紀律 [`CONTRIBUTING.md`](CONTRIBUTING.md)
 - **STT provider 與模型**：支援矩陣、實測比較、切換與測試 SOP [`docs/stt.md`](docs/stt.md)
-- **查名詞**：欄位、列舉、常數與縮寫 [`docs/glossary.md`](docs/glossary.md#abbreviations)
+- **查名詞**：欄位、列舉、常數與縮寫 [`GLOSSARY.md`](GLOSSARY.md#abbreviations)
 
 ## 授權與來源
 

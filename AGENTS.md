@@ -24,3 +24,17 @@ FreePBX／Asterisk 的「說姓名 → 轉分機」Python 參考實作：拼音�
 
 產品說明從 `README.md` 進去；模組職責在 `docs/architecture.md`，決策規則在
 `docs/decision-logic.md`，其餘文件見 `docs/`。
+
+## Agent skills
+
+### Issue tracker
+
+議題在本 repo 的 local markdown（`.scratch/<feature>/`）。見 `docs/agents/issue-tracker.md`。
+
+### Triage labels
+
+五個預設角色標籤（`needs-triage` 等，記在 issue 檔 `Status:` 行）。見 `docs/agents/triage-labels.md`。
+
+### Domain docs
+
+Single-context：根目錄 `GLOSSARY.md`＋`docs/adr/`（有需要才建立）。見 `docs/agents/domain.md`。

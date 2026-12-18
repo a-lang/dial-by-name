@@ -98,7 +98,7 @@ stdout ③              失敗案例清單（top3 全落空的）
 | 8 | `hit3` | bool | 前三名任一 `∈ expect` | 同上 → `false` |
 | 9 | `dept_ok` | bool \| null | 偵測到的部門 == `dept_expect` | 有 `dept_expect` 才有值：`dept-only-sc`／`dept+surname-sc`／`homophone-dept-sc`；其餘 `null`（`dept_acc` 只聚合 `dept-only-sc`） |
 | 10 | `flagged` | bool \| null | `needs_clarification()` 的結果（要不要追問） | `dept-only-sc` → `null`（沒有澄清問題） |
-| 11 | `why` | str | 為什麼要／不要澄清（[`glossary.md`](glossary.md) §8）或 `dept-only` | — |
+| 11 | `why` | str | 為什麼要／不要澄清（[`GLOSSARY.md`](../GLOSSARY.md) §8）或 `dept-only` | — |
 | 12 | `hit1_or_any` | bool | 「有沒有抓到任何一個人」（`top1 != null`） | 只用來判 `garbage`：亂句不該有候選 |
 
 **`expect` 是「可接受的 pid 集合」**，不是單一答案：同音題（`homophone-sc`）允許落在同音群裡的任何一個。
@@ -219,7 +219,7 @@ stdout ③              失敗案例清單（top3 全落空的）
   沒有告警、沒有 metrics 匯出（刻意不做）。
 - **同部門同音兄弟**：示範名冊的同音對都刻意跨部門，沒有同部門同音對可測；真機第二場
   遇到同部門同音時行為＝`homophone-unresolvable` → 總機（安全拒猜），合成測資未覆蓋。
-- **Go 移植**只有對照表（[`glossary.md#constants`](glossary.md#constants) 是唯一來源），沒有實作。
+- **Go 移植**只有對照表（[`GLOSSARY.md#constants`](../GLOSSARY.md#constants) 是唯一來源），沒有實作。
 
 <a id="regression"></a>
 ## 7. 回歸與 golden 紀律

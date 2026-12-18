@@ -7,6 +7,19 @@
 
 純內部重構不必逐條列出；變更行為（決策、門檻、名冊）仍必須寫**改了什麼、為什麼、對指標的影響**。
 
+## 2026-12-18
+
+### Changed
+
+- **`docs/glossary.md` 搬到根目錄 `GLOSSARY.md`**：對齊 agent skills（Matt Pocock 技能組）
+  的領域詞彙表慣例——技能讀寫根目錄 `GLOSSARY.md`，搬遷可避免技能在根目錄另建第二份
+  詞彙表。內容不變；`GLOSSARY.md` 對外連結改指 `docs/`，README×2、docs×6 的引用、
+  `test_doc_contract.py` 的路徑與 `check_docs_links.py` 的掃描清單（`TOP_FILES` 加入
+  `GLOSSARY.md`）同步。對指標無影響。
+- **新增 agent 設定**：`AGENTS.md` 加 Agent skills 區塊＋`docs/agents/`（issue tracker＝
+  local markdown `.scratch/`、triage 五預設標籤、domain docs 消費規則）；`.scratch/` 入
+  `.gitignore`。對指標無影響。
+
 ## 2026-12-17
 
 ### Changed（行為變更）

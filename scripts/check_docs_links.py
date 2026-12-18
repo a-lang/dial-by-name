@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
-TOP_FILES = ("README.md", "CONTRIBUTING.md", "AGENTS.md", "SECURITY.md", "ROADMAP.md")
+TOP_FILES = ("README.md", "CONTRIBUTING.md", "AGENTS.md", "SECURITY.md", "ROADMAP.md", "GLOSSARY.md")
 SKIP_DIRS = {"_legacy", ".plan", ".agents", ".venv", ".git", "out"}
 LINK_RE = re.compile(r"(?<!!)\[([^\]]*)\]\(([^)]+)\)")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")

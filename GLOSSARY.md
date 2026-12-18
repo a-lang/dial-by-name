@@ -41,7 +41,7 @@
 | `aliases` | 會被剝除／匹配的講法（中英混合） | `["業務","Sales","銷售"]` |
 
 `aliases` 是**部門的講法**，不是人的綽號；人的綽號在 `Person.aliases`。兩者常被搞混。
-電話拓樸（queue／ringgroup 號碼）**不在這裡**，由 [`dialplan.md`](dialplan.md) 的
+電話拓樸（queue／ringgroup 號碼）**不在這裡**，由 [`dialplan.md`](docs/dialplan.md) 的
 `dept_id → queue` 對映負責。
 
 ## 3. `Candidate` — 一個候選人
@@ -94,11 +94,11 @@
 |---|---|---|
 | `action` | enum | 要做什麼（見 §5.1） |
 | `target` | str \| None | 去哪裡：`route` 是分機號；`route_dept` 是 `dept_id`（例 `sales`）；`ask` / `fallback` / `hangup` 為 None |
-| `label` | str \| None | 目標名稱（姓名或部門名）。**只給 log 用，不會被播報**（見 [`architecture.md#privacy`](architecture.md#privacy)） |
+| `label` | str \| None | 目標名稱（姓名或部門名）。**只給 log 用，不會被播報**（見 [`architecture.md#privacy`](docs/architecture.md#privacy)） |
 | `reason` | str | 為什麼做這個決定（見 §6） |
 | `speech` | str[] | 要依序播放的音檔路徑；空陣列 = 不說話直接轉 |
 | `confidence` | float \| None | 採用時的信心值（= 該候選的本地分數） |
-| `options` | `[(按鍵, 目的地, 名稱)]` | `ask` 時可按的鍵。**只放系統已知的語意（部門／總機），不放人**。電話層不消費；按 0 由 `Record(...,o)`（錄音期）實作，轉總機；clarify 輪不提供按 0（`q-operator` 目前未使用，見 [`sounds.md`](sounds.md)） |
+| `options` | `[(按鍵, 目的地, 名稱)]` | `ask` 時可按的鍵。**只放系統已知的語意（部門／總機），不放人**。電話層不消費；按 0 由 `Record(...,o)`（錄音期）實作，轉總機；clarify 輪不提供按 0（`q-operator` 目前未使用，見 [`sounds.md`](docs/sounds.md)） |
 
 ### 5.1 `action` 的五個值
 
@@ -111,7 +111,7 @@
 | `hangup` | 播 `speech`（`goodbye`）→ 掛線（無意圖／無回應） | None |
 
 （`DBN_ACTION` 另有第六個傳輸層值 `retry`，不在 `Decision.action` 裡，見
-[`agi-protocol.md`](agi-protocol.md) §8。）
+[`agi-protocol.md`](docs/agi-protocol.md) §8。）
 
 ## 6. `reason` 全枚舉（決策的「為什麼」）
 
@@ -158,18 +158,18 @@
 
 19 支台詞（念什麼、何時播）、8 kHz／mono／16-bit 格式、ASCII 檔名，以及
 `disclose_names=True` 的 `name-<pid>-<hash8>.wav`／`manifest.json` 命名與 hash，見
-[`sounds.md`](sounds.md)。
+[`sounds.md`](docs/sounds.md)。
 
 ## 10. 測資 `kind`
 
 `eval.py` 的測資類型（`exact-sc`／`homophone-dept-sc`／`garbage`…；目前 13 種實際出現，
 名冊有對應 alias 時多一種 `alias-given`）見
-[`evaluation.md`](evaluation.md)。
+[`evaluation.md`](docs/evaluation.md)。
 
 ## 11. `eval.py` 的輸出
 
 輸出（`out/eval_rows.json` 的 12 欄、`out/eval_summary.json` 的指標、門檻掃描、失敗清單）見
-[`evaluation.md`](evaluation.md)。
+[`evaluation.md`](docs/evaluation.md)。
 
 <a id="constants"></a>
 ## 12. 常數一覽
@@ -202,7 +202,7 @@
 
 | 縮寫 | 全稱 | 中文 | 一句說明 |
 |---|---|---|---|
-| AEC | Acoustic Echo Cancellation | 回音消除 | 消除麥克風收到的自家喇叭／聽筒播放聲（回音）。WebRTC（瀏覽器 Web SIP Phone）預設開啟；ATA／DECT／PSTN 類終端常缺——realtime 旁路收音的提示音回音污染即發生於無 AEC 終端（見 [`dialplan.md#limits`](dialplan.md#limits)） |
+| AEC | Acoustic Echo Cancellation | 回音消除 | 消除麥克風收到的自家喇叭／聽筒播放聲（回音）。WebRTC（瀏覽器 Web SIP Phone）預設開啟；ATA／DECT／PSTN 類終端常缺——realtime 旁路收音的提示音回音污染即發生於無 AEC 終端（見 [`dialplan.md#limits`](docs/dialplan.md#limits)） |
 | AGI | Asterisk Gateway Interface | Asterisk 閘道介面 | Asterisk 呼叫外部服務的協議；本專案的 FastAGI 服務 |
 | AGPL | GNU Affero General Public License | GNU Affero 通用公共授權 | 本專案的授權條款 |
 | API | Application Programming Interface | 應用程式介面 | 例如 ElevenLabs API |
@@ -244,6 +244,6 @@
 | FreePBX | FreePBX | Asterisk 的網頁管理介面；本專案用它管 userman 名冊 |
 | Asterisk | Asterisk | 電話引擎；dialplan 與 AGI 的執行環境 |
 | ElevenLabs | ElevenLabs | STT 服務供應商（批次 `scribe_v2`；Realtime `scribe_v3_live`） |
-| OpenRouter | OpenRouter | ASR 模型聚合服務；批次 STT 的替代 provider（`AGI_STT_PROVIDER=openrouter`）；矩陣與切換見 [`stt.md`](stt.md) |
+| OpenRouter | OpenRouter | ASR 模型聚合服務；批次 STT 的替代 provider（`AGI_STT_PROVIDER=openrouter`）；矩陣與切換見 [`stt.md`](docs/stt.md) |
 | userman | User Manager | FreePBX 的使用者目錄；本專案只讀 |
 | FastAGI | FastAGI | AGI 的 TCP 協定實作；`agi_server.py` |

@@ -155,13 +155,13 @@ dialname/turns.py          TurnManager：一輪一 session、WAV tail、TTL swee
 dialname/health.py         sweeper heartbeat／status 判定（out/agi.health.json）
 dialname/pbx_directory.py  正式名冊入口：userman＋aliases.json＋departments.json
 agi_server.py  eval.py  trace.py  demo.py  stt_batch.py
+GLOSSARY.md                欄位、列舉、常數與縮寫（agent 與文件共用的領域詞彙表）
 docs/deploy.md             部署主線（clone、目錄、.env、音檔、上線、更新）
 docs/operations.md         上線後維運（啟停、health、名冊異動、故障演練、systemd）
 docs/architecture.md       本檔：分層、兩相、session、名冊、隱私
 docs/decision-logic.md     不變式、決策順序、評分門檻、alias 政策、外部模型
 docs/agi-protocol.md       五階段 I/O、start／result、DBN_*、錯誤分類、JSONL
 docs/dialplan.md           dialplan 片段、DBN_* 變數、電話層失敗分派
-docs/glossary.md           欄位、列舉、常數與縮寫
 docs/sounds.md             19 支台詞、格式、命名與 hash
 docs/evaluation.md         指標、效能、合成資料警語、限制、golden 紀律
 docs/calls.md              20 通劇本協議與判定（表格由 scripts/calls.py table 產生）
