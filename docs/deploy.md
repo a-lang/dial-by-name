@@ -20,7 +20,7 @@
 | 2 | `git`＋`uv` | `git --version && uv --version`。缺 `uv`：`curl -LsSf https://astral.sh/uv/install.sh \| sh`（裝完重開 shell） |
 | 3 | 服務帳號 | **`root`**（部署樹管理與 AGI 服務同帳號）；`recordings/` 例外維持 asterisk 可寫，見下節矩陣 |
 | 4 | 操作帳號＝`root` | 部署全程以 root 直接操作；`fwconsole` 本來就只有 root 能跑 |
-| 5 | 對外 443（WSS 到 `api.elevenlabs.io`；OpenRouter／Gemini 批次模式改 HTTPS 到 `openrouter.ai`／`generativelanguage.googleapis.com`） | 唯一外部依賴；連不出去＝每通 `fallback` → **總機**（不是掛線） |
+| 5 | 對外 443（`elevenlabs-realtime` 走 WSS 到 `api.elevenlabs.io`；批次 provider 只走 HTTPS：`elevenlabs-batch` 到 `api.elevenlabs.io`、`openrouter` 到 `openrouter.ai`、`gemini` 到 `generativelanguage.googleapis.com`） | 唯一外部依賴；連不出去＝每通 `fallback` → **總機**（不是掛線）；`gemini` 啟動探測失敗則拒絕啟動，期間來電經 dialplan `AGISTATUS` 安全網送總機 |
 | 6 | 本機 `127.0.0.1:4573` | Asterisk→AGI 走 loopback、僅本機；不必開防火牆，也不要對外 listen |
 | 7 | DB 唯讀存取 | `/etc/freepbx.conf` 可讀（root 恆可讀），或 `.env` 補齊 `DBN_MYSQL_*` 四鍵；兩邊都不成＝拒絕啟動 |
 | 8 | FreePBX 設定面 | `DBN_OPERATOR` 的落點（總機分機／ring group）、Inbound Route／Custom Destination；貼法見 [`dialplan.md#snippet`](dialplan.md#snippet) |
@@ -154,7 +154,8 @@ chmod 600 .env
 - `GEMINI_API_KEY` 僅 `AGI_STT_PROVIDER=gemini` 時必填（缺了拒絕啟動）；
   同 provider 的 `AGI_STT_MODEL` 也必填（gemini 無預設模型，缺了拒絕啟動；建議
   `gemini-transcribe-1`）。切成 Gemini：`AGI_STT_PROVIDER=gemini`＋
-  `AGI_STT_MODEL=gemini-transcribe-1`＋`GEMINI_API_KEY`。
+  `AGI_STT_MODEL=gemini-transcribe-1`＋`GEMINI_API_KEY`。啟動時另以免費 metadata
+  端點驗模型／key／網路，任何失敗拒絕啟動（見第 8 步）。
 
 <a id="aliases"></a>
 ### 5. `data/aliases.json`（userman 名冊的別名 sidecar）
@@ -206,6 +207,7 @@ asterisk -rx 'dialplan reload'
 以 asterisk 身分即可。）**不要**放進 `[from-internal-custom]`：它永遠被 include 進 `from-internal`，
 `exten => s` 會變成內部分機可撥。
 
+<a id="start-canary"></a>
 ### 8. 啟動 FastAGI＋金絲雀
 
 ```bash
@@ -215,7 +217,14 @@ tail -n 5 out/agi.log
 ```
 
 金絲雀必須看到 `roster: source='…' people=N aliases=M departments=D`，且 `people=N` 對上名冊真實人數。
-啟停細節、`status` 判定與人員異動見 [`operations.md`](operations.md)。
+`AGI_STT_PROVIDER=gemini` 時，啟動會先打免費 metadata 端點
+`GET https://generativelanguage.googleapis.com/v1beta/models/{model}`：模型無效（404）、
+`GEMINI_API_KEY` 無效（401/403）、對外網路不通（連線失敗）都**拒絕啟動**——`agi.log`
+印出具體原因（404／401/403 指向 `.env`，連線失敗指向對外 HTTPS 443），server 不 bind 4573；
+探測通過才出現 `FastAGI listening`。**探測在名冊載入之前**：探測失敗時 `out/agi.log` 不會有
+`roster:` 行，日誌最後是 `--stt-provider gemini startup probe failed: …`，別誤判成名冊問題。
+運行期故障照舊 fallback→總機。啟停細節、`status` 判定與人員異動見
+[`operations.md`](operations.md)。
 
 <a id="smoke"></a>
 ### 9. 冒煙一通

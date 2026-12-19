@@ -94,7 +94,12 @@ Decision(action, target, label, reason, speech: list[str], confidence, options)
 比對不可靠——實撥「美玲」被 STT 聽成「梅林」後，以 0.4816 命中「林志明」並直接轉出去。
 這條路只比對 `aliases`（字面或同音，中英皆可）：唯一命中 → `route`；多人 → `ask`
 （`alias-ask`）；查無但發音像某人的名 → `fallback`（`alias-not-found`）→ 總機。
-亂句（不像任何人的名）仍走 `no-intent` → 掛線，不會被送進總機。
+亂句（不像任何人的名）仍走 `no-intent` → 掛線，不會被送進總機。**未登記部門名**只在規則 0
+前提成立時走 `unknown-dept`：第一輪、無候選、無路由意圖詞、非「整句只有部門名」、未解析出
+部門，且整句正規化後 2–5 字、非姓氏開頭，字尾為部／處／組／科／室或音尾 ∈ `{bu, chu, zu, ke}`
+（末字任一讀音，`shi` 排除以免「老師」等短句誤轉總機）→ `fallback` → 總機。
+若句子帶路由意圖詞（如「找管理部」），規則 0 不成立，改走 `no-candidate-retry` 追問。
+亂句不帶部門後綴，仍維持 `no-intent` 掛線。
 
 ## 5. 實測對映（10 句，涵蓋主要分支）
 
@@ -112,8 +117,8 @@ Decision(action, target, label, reason, speech: list[str], confidence, options)
 | `业务部的王伟` | `王偉` | 業務部 | 王偉 1.00 / 王小明 0.77 | N(direct:confident) | **route** | `2101` | `transferring` | — |
 
 注意後三欄的分工：**決策決定「做什麼」，`target` 決定「去哪裡」，`speech` 決定「說什麼」**，
-三者互不推導。表中沒有 `hangup`（`no-intent`）與 alias 分支（`alias-ask`／`alias-not-found`），
-見 §4 與 [`decision-logic.md`](decision-logic.md)。
+三者互不推導。表中沒有 `hangup`（`no-intent`）、`unknown-dept`（名冊沒有的部門名 → 總機）
+與 alias 分支（`alias-ask`／`alias-not-found`），見 §4 與 [`decision-logic.md`](decision-logic.md)。
 
 <a id="errors"></a>
 ## 6. STT 錯誤分類：`auth` 與 `ws`

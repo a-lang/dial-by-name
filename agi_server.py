@@ -191,6 +191,13 @@ def make_server(host: str, port: int, state: State) -> ThreadedServer:
     return server
 
 
+def verify_gemini_model(model: str) -> None:
+    """gemini 啟動探測（延遲 import 維持 adapter 的 lazy 紀律；測試可注入假探測）。"""
+    from dialname.stt_gemini import verify_model
+
+    verify_model(model=model, api_key=os.environ.get("GEMINI_API_KEY"))
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="dial-by-name FastAGI server")
     ap.add_argument("--listen", default="127.0.0.1:4573", help="host:port")
@@ -242,6 +249,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.stt_provider == "gemini" and not (args.stt_model or "").strip():
         raise SystemExit("--stt-provider gemini has no default model: set AGI_STT_MODEL"
                          " in .env (e.g. gemini-transcribe-1)")
+    # gemini 啟動硬閘門：免費 metadata 探測模型／key／網路，任何失敗拒絕啟動（不 bind）。
+    if args.stt_provider == "gemini":
+        try:
+            verify_gemini_model(args.stt_model)
+        except Exception as exc:  # noqa: BLE001 — 探測任何失敗都不得讓壞配置上線
+            raise SystemExit(f"--stt-provider gemini startup probe failed: {exc}") from exc
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     host, _, port = args.listen.rpartition(":")

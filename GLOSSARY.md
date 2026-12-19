@@ -117,7 +117,8 @@
 
 | 值 | 觸發條件 | 對應 action |
 |---|---|---|
-| `no-intent` | 第一輪：無候選＋無路由意圖詞＋非「整句只有部門名」＋**未解析出部門**，且殘留不是「姓氏開頭 2–4 字」（2026-11-19 方案 C：部門有解析到改走 `dept-scoped-ask`） | `hangup` |
+| `no-intent` | 第一輪：無候選＋無路由意圖詞＋非「整句只有部門名」＋**未解析出部門**，且殘留不是「姓氏開頭 2–4 字」、非「未登記部門形狀」（2026-11-19 方案 C：部門有解析到改走 `dept-scoped-ask`；未登記部門形狀見下列） | `hangup` |
+| `unknown-dept` | 第一輪：無候選＋無路由意圖詞＋非「整句只有部門名」＋未解析出部門，且正規化後整句 2–5 字、非姓氏開頭，字尾為部／處／組／科／室**或**音尾為末字任一讀音 ∈ `{bu, chu, zu, ke}`（含多音字全部讀音，`shi` 排除——避免「老師」等短句誤轉總機）（2026-12-19 例外三＋音尾；名冊沒有這個部門或 STT 同音錯字如「館李不」） | `fallback` → 總機（播 `not-found`） |
 | `dept-scoped-ask` | 第一輪：無候選＋無路由意圖，但**部門有解析到**（STT 殘骸的實證特徵，如「报街业务部」）；念回部門＋問哪一位，第 2 輪仍無候選 → `no-candidate-giveup` 總機 | `ask` |
 | `dept-only` | 只講部門（帶路由意圖詞，或整句只有部門名） | `route_dept` |
 | `no-candidate-retry` | 有路由意圖但完全沒候選，第 1 次 | `ask`（重問） |
@@ -232,10 +233,10 @@
 | TTL | Time To Live | 存活時間 | session 20 秒清理窗口 |
 | TTS | Text-to-Speech | 文字轉語音 | 離線產生提示音；不在通話路徑 |
 | VAD | Voice Activity Detection | 語音活動偵測 | 分辨沉默與有說話 |
-| WAV | Waveform Audio File Format | 波形音訊檔格式 | `Record()` 的錄音；WAV tail 送 STT |
+| WAV | Waveform Audio File Format | 波形音訊檔格式 | `Record()` 的錄音；realtime 送旁路（`MixMonitor`）wav 尾段、批次送 `Record()` 主檔整檔 |
 | WER | Word Error Rate | 詞錯誤率 | 以詞計算的 STT 錯誤率；中文斷詞有歧義 |
 | WS | WebSocket | 全雙工連線 | Realtime STT 傳輸 |
-| WSS | WebSocket Secure | 加密 WebSocket | ElevenLabs 走 WSS；OpenRouter／Gemini 批次只走 HTTPS 443 |
+| WSS | WebSocket Secure | 加密 WebSocket | `elevenlabs-realtime` 走 WSS；批次（`elevenlabs-batch`／OpenRouter／Gemini）只走 HTTPS 443 |
 
 產品與專有名詞：
 

@@ -23,7 +23,7 @@ from dialname.stt_client import (
     Transcript,
     make_stt_client,
 )
-from dialname.stt_gemini import GeminiSttClient
+from dialname.stt_gemini import GeminiSttClient, verify_model
 
 COMPLETED_BODY = {
     "status": "completed",
@@ -241,6 +241,119 @@ def test_httpx_not_imported_when_http_injected():
     code = (
         "import sys; from dialname.stt_gemini import GeminiSttClient;"
         "GeminiSttClient(api_key='k', model='gemini-transcribe-1', http=object());"
+        "print('httpx' in sys.modules)"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "False"
+
+
+# --------------------------------------------------------------------------- #
+# verify_model：啟動探測的免費 metadata GET（200／404／401／連線／5xx）
+# --------------------------------------------------------------------------- #
+def test_verify_model_200_uses_metadata_get_and_passes():
+    seen = {}
+
+    def handler(request):
+        seen["method"] = request.method
+        seen["url"] = str(request.url)
+        seen["api_key"] = request.headers.get("x-goog-api-key")
+        seen["has_authorization"] = "authorization" in request.headers
+        return httpx.Response(200, json={"name": "models/gemini-transcribe-1"})
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    assert verify_model("gemini-transcribe-1", api_key="k", http=http) is None
+
+    assert seen["method"] == "GET"
+    assert seen["url"] == (
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-transcribe-1"
+    )
+    assert seen["api_key"] == "k"
+    assert seen["has_authorization"] is False
+
+
+def test_verify_model_uses_env_key_when_api_key_not_passed(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "env-key")
+    seen = {}
+
+    def handler(request):
+        seen["api_key"] = request.headers.get("x-goog-api-key")
+        return httpx.Response(200, json={})
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    verify_model("gemini-transcribe-1", http=http)
+    assert seen["api_key"] == "env-key"
+
+
+def test_verify_model_404_is_invalid_model():
+    def handler(request):
+        return httpx.Response(404, text='{"error":"model not found"}')
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(SttError) as exc:
+        verify_model("no-such-model", api_key="k", http=http)
+
+    assert not isinstance(exc.value, SttAuthError)
+    assert exc.value.status_code == 404
+    msg = str(exc.value)
+    assert "no-such-model" in msg
+    assert "not found" in msg
+    assert "AGI_STT_MODEL" in msg
+    assert ".env" in msg
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_verify_model_auth_errors_name_the_key(status):
+    def handler(request):
+        return httpx.Response(status, text='{"error":"invalid key"}')
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(SttAuthError) as exc:
+        verify_model("gemini-transcribe-1", api_key="bad", http=http)
+
+    assert exc.value.status_code == status
+    msg = str(exc.value)
+    assert "GEMINI_API_KEY" in msg
+    assert ".env" in msg
+    assert "do not retry" in msg
+
+
+def test_verify_model_connection_error_is_network_problem():
+    def handler(request):
+        raise httpx.ConnectError("connection refused")
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(SttError) as exc:
+        verify_model("gemini-transcribe-1", api_key="k", http=http)
+
+    assert not isinstance(exc.value, SttAuthError)
+    msg = str(exc.value)
+    assert "network error" in msg
+    assert "connectivity" in msg
+    assert "https://generativelanguage.googleapis.com" in msg
+
+
+def test_verify_model_5xx_is_http_error_with_body_snippet():
+    def handler(request):
+        return httpx.Response(503, text="upstream boom")
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(SttError) as exc:
+        verify_model("gemini-transcribe-1", api_key="k", http=http)
+
+    assert not isinstance(exc.value, SttAuthError)
+    assert exc.value.status_code == 503
+    msg = str(exc.value)
+    assert "HTTP 503" in msg
+    assert "upstream boom" in msg
+
+
+def test_verify_model_httpx_not_imported_when_http_injected():
+    code = (
+        "import sys;"
+        "from types import SimpleNamespace;"
+        "from dialname.stt_gemini import verify_model;"
+        "h = SimpleNamespace(get=lambda *a, **k: SimpleNamespace(status_code=200));"
+        "verify_model('gemini-transcribe-1', api_key='k', http=h);"
         "print('httpx' in sys.modules)"
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)

@@ -18,6 +18,7 @@ import agi_server
 from dialname.agi import AgiProtocolError, AgiSession, run_session
 from dialname.core import load_directory
 from dialname.health import HEARTBEAT_MAX_AGE, latest_jsonl, read_health, write_heartbeat
+from dialname.stt_client import SttAuthError, SttError
 from dialname.stt_gemini import GeminiSttClient
 from dialname.stt_realtime import RealtimeUnavailable
 from dialname.turns import TurnManager
@@ -267,6 +268,7 @@ def test_gemini_requires_stt_model(monkeypatch):
 def test_gemini_batch_client_uses_explicit_model(monkeypatch, tmp_path):
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     seen = []
+    probed = []
 
     def factory(provider, **kwargs):
         client = GeminiSttClient(model=kwargs.get("model"), http=object())
@@ -274,6 +276,7 @@ def test_gemini_batch_client_uses_explicit_model(monkeypatch, tmp_path):
         return client
 
     monkeypatch.setattr(agi_server, "make_stt_client", factory)
+    monkeypatch.setattr(agi_server, "verify_gemini_model", probed.append)
     _stop_before_listen(monkeypatch)
 
     with pytest.raises(_ReachedServer):
@@ -285,6 +288,58 @@ def test_gemini_batch_client_uses_explicit_model(monkeypatch, tmp_path):
     assert kwargs["timeout"] == agi_server.BATCH_STT_TIMEOUT
     assert kwargs["model"] == "gemini-transcribe-2"
     assert client.model == "gemini-transcribe-2"
+    assert probed == ["gemini-transcribe-2"]
+
+
+@pytest.mark.parametrize("probe_error", [
+    SttError(
+        "gemini model probe failed: model 'bad' not found (HTTP 404; body excerpt:"
+        " {\"error\":\"model not found\"}). Check AGI_STT_MODEL in .env"
+        " (e.g. gemini-transcribe-1).",
+        status_code=404),
+    SttAuthError(
+        "gemini model probe authentication failed (HTTP 401; body excerpt:"
+        " {\"error\":\"invalid key\"}). Check that GEMINI_API_KEY in .env is"
+        " correct and has access to this model; do not retry.",
+        status_code=401),
+    SttError(
+        "gemini model probe network error: could not reach"
+        " https://generativelanguage.googleapis.com/v1beta/models/bad"
+        " (connection refused). Check outbound HTTPS connectivity (port 443)."),
+])
+def test_gemini_probe_failure_refuses_startup(monkeypatch, tmp_path, probe_error):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+
+    def fail(model):
+        raise probe_error
+
+    monkeypatch.setattr(agi_server, "verify_gemini_model", fail)
+    _stop_before_listen(monkeypatch)
+
+    with pytest.raises(SystemExit) as exc:
+        agi_server.main(_server_argv(tmp_path, "--stt-provider", "gemini",
+                                     "--stt-model", "gemini-transcribe-1"))
+
+    # 閘門只負責「拒啟＋嵌入探測原因」；各情境該提示什麼（.env／key／連線）
+    # 由 test_stt_gemini.py 的 verify_model 單元測試釘住。
+    msg = str(exc.value)
+    assert str(probe_error) in msg
+    assert "startup probe failed" in msg
+
+
+def test_gemini_verify_wrapper_uses_env_key(monkeypatch):
+    from dialname import stt_gemini
+
+    monkeypatch.setenv("GEMINI_API_KEY", "env-key")
+    seen = {}
+
+    def fake_verify(*, model, api_key=None):
+        seen.update(model=model, api_key=api_key)
+
+    monkeypatch.setattr(stt_gemini, "verify_model", fake_verify)
+    agi_server.verify_gemini_model("gemini-transcribe-1")
+
+    assert seen == {"model": "gemini-transcribe-1", "api_key": "env-key"}
 
 
 def test_stt_model_help_mentions_gemini_no_default(capsys):

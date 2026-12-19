@@ -32,10 +32,12 @@ from __future__ import annotations
 import base64
 import os
 from pathlib import Path
+from urllib.parse import quote
 
 from .stt_client import SttAuthError, SttError, SttRequestError, Transcript
 
 API_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 DEFAULT_LANGUAGE = "cmn-Hans-CN"
 
 
@@ -59,6 +61,63 @@ def _error_for_response(r) -> SttError:
             status_code=status,
         )
     return SttError(f"STT call failed ({detail}).", status_code=status)
+
+
+def verify_model(model: str, api_key: str | None = None, *,
+                 timeout: float = 10.0, http=None) -> None:
+    """啟動探測：免費 metadata `GET /v1beta/models/{model}`，200 才通過。
+
+    失敗分流（全部拋 `SttError` 子類，訊息可區分原因）：
+      404     → 模型無效（AGI_STT_MODEL）
+      401/403 → key 無效（GEMINI_API_KEY）
+      連線失敗 → 網路／對外 HTTPS 問題
+      其他非 200 → HTTP 異常（附 body 前段）
+    `http=` 注入時不 import httpx（與建構子同款的 lazy import）。
+    """
+    model = (model or "").strip()
+    if not model:
+        raise ValueError("gemini model probe needs a model name (AGI_STT_MODEL)")
+    api_key = api_key or os.environ.get("GEMINI_API_KEY")
+    url = f"{MODELS_URL}/{quote(model, safe='')}"
+
+    client = None
+    if http is None:
+        import httpx                      # 只有真要打 API 才 import
+        client = httpx.Client(timeout=timeout)
+        http = client
+    try:
+        try:
+            r = http.get(url, headers={"x-goog-api-key": api_key or ""})
+        except Exception as exc:  # noqa: BLE001 — 單一 GET 的傳輸層錯誤都歸網路問題
+            raise SttError(
+                f"gemini model probe network error: could not reach {url} ({exc})."
+                " Check outbound HTTPS connectivity (port 443)."
+            ) from exc
+        status = int(getattr(r, "status_code", 0))
+        if status == 200:
+            return None
+        body = (getattr(r, "text", "") or "").strip()[:300]
+        detail = f"HTTP {status}" + (f"; body excerpt: {body}" if body else "")
+        if status == 404:
+            raise SttError(
+                f"gemini model probe failed: model {model!r} not found ({detail})."
+                " Check AGI_STT_MODEL in .env (e.g. gemini-transcribe-1).",
+                status_code=status,
+            )
+        if status in (401, 403):
+            raise SttAuthError(
+                f"gemini model probe authentication failed ({detail}). Check that"
+                " GEMINI_API_KEY in .env is correct and has access to this model;"
+                " do not retry.",
+                status_code=status,
+            )
+        raise SttError(
+            f"gemini model probe failed with unexpected response ({detail}).",
+            status_code=status,
+        )
+    finally:
+        if client is not None:
+            client.close()
 
 
 class GeminiSttClient:

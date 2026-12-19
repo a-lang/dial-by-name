@@ -105,23 +105,60 @@ jsonl: 2026-11-26T09:59:58+08:00  /opt/dial-by-name/out/calls/20261126.jsonl
 <a id="key-failure"></a>
 ## 故障演練：STT key 失效
 
+失效點依 provider 不同，先確認 `.env` 的 `AGI_STT_PROVIDER`：
+
+- `elevenlabs-realtime`（未設＝預設）：啟動不檢查 key；清空 key 後重啟，首通走 `auth` → `fallback` → 總機。
+- `elevenlabs-batch`／`openrouter`：缺 key 拒絕啟動；改成非空無效值可過啟動，首通回 HTTP 401 → `stt_status:"401"`、`fallback` → 總機。
+- `gemini`：無效 key／模型在啟動探測即拒絕（服務起不來）——另做啟動拒絕演練；運行期 fallback 先用有效 key 啟動，再停用 key／耗盡額度。
+
+### 串流（`elevenlabs-realtime`）
+
 ```bash
 cd /opt/dial-by-name
 cp -p .env /tmp/dbn.env.bak
-sed -i '/^ELEVENLABS_API_KEY=/s/=.*/=/' .env   # 串流 AGI_STT_PROVIDER=elevenlabs-realtime（未設＝預設）
-# 批次 provider：缺 key 會拒絕啟動，演練請把對應 key 改成無效值
-# sed -i '/^ELEVENLABS_API_KEY=/s/=.*/=invalid/' .env  # AGI_STT_PROVIDER=elevenlabs-batch
-# sed -i '/^OPENROUTER_API_KEY=/s/=.*/=invalid/' .env  # AGI_STT_PROVIDER=openrouter
-# sed -i '/^GEMINI_API_KEY=/s/=.*/=invalid/' .env      # AGI_STT_PROVIDER=gemini
+sed -i '/^ELEVENLABS_API_KEY=/s/=.*/=/' .env
 scripts/agi.sh restart
 # 撥一通 → out/calls/YYYYMMDD.jsonl 該輪應見 "decision":{"action":"fallback"} → 總機
-#   stt_status：串流＝"auth"；批次（HTTP 401）＝"401"
+#   stt_status："auth"
 mv /tmp/dbn.env.bak .env && scripts/agi.sh restart
 ```
 
+### 批次（`elevenlabs-batch`／`openrouter`）
+
+```bash
+cd /opt/dial-by-name
+cp -p .env /tmp/dbn.env.bak
+# 依 AGI_STT_PROVIDER 選一行：改成無效但非空的值（缺 key／空值會拒絕啟動，服務起不來）
+sed -i '/^ELEVENLABS_API_KEY=/s/=.*/=invalid/' .env   # AGI_STT_PROVIDER=elevenlabs-batch
+sed -i '/^OPENROUTER_API_KEY=/s/=.*/=invalid/' .env   # AGI_STT_PROVIDER=openrouter
+scripts/agi.sh restart
+# 撥一通 → out/calls/YYYYMMDD.jsonl 該輪應見 "decision":{"action":"fallback"} → 總機
+#   stt_status："401"
+mv /tmp/dbn.env.bak .env && scripts/agi.sh restart
+```
+
+### `gemini`
+
+啟動拒絕演練（無效 key 在啟動探測即拒，服務不 bind 4573）：
+
+```bash
+cd /opt/dial-by-name
+cp -p .env /tmp/dbn.env.bak
+sed -i '/^GEMINI_API_KEY=/s/=.*/=invalid/' .env   # AGI_STT_PROVIDER=gemini
+scripts/agi.sh restart   # 應回非零「啟動失敗」；服務停在未啟動狀態
+grep -E 'gemini model probe|startup probe failed' out/agi.log | tail -n 5
+mv /tmp/dbn.env.bak .env && scripts/agi.sh restart
+```
+
+運行期 fallback 演練：用**有效 key** `scripts/agi.sh restart` 啟動後，到 Google Cloud／AI Studio
+停用該 key（或耗盡額度），再撥一通 → `decision.action:"fallback"` → 總機；`stt_status` 依上游
+回應為 HTTP 狀態碼字串（如 `"403"`／`"429"`）或例外名，`reason` 為 `stt-auth`／`stt-error`。
+演練完恢復／換回有效 key 後 `scripts/agi.sh restart`。
+
 串流：`auth`（握手 401／403 或缺 key）與 `ws`（WS 事件層錯誤）都落 `fallback` → 總機；
-批次：無效 key 回 401 記 `stt_status:"401"`，同樣落 `fallback` → 總機（缺 key 在啟動即
-fail-fast，見 [`stt.md`](stt.md)）。分類的權威是 [`agi-protocol.md#errors`](agi-protocol.md#errors)。
+批次：啟動缺 key fail-fast（`elevenlabs-batch`／`openrouter`；`gemini` 另含啟動探測，見
+[`stt.md`](stt.md) 與下方排障第 7 點），運行期 `SttAuthError`（401／403）與 `SttError`／網路
+失敗同樣落 `fallback` → 總機。分類的權威是 [`agi-protocol.md#errors`](agi-protocol.md#errors)。
 
 <a id="systemd"></a>
 ## 選用：systemd（開機自啟）
@@ -195,3 +232,11 @@ sudo journalctl -u dial-by-name-agi --no-pager | grep "roster: source" | tail -1
    （[`deploy.md#update`](deploy.md#update)）。
 6. **要整套驗收**：20 通劇本照 [`calls.md`](calls.md) 撥與判；`eval.py --calls`
    吃 JSONL＋`truth.csv` 算指標，見 [`evaluation.md#call-tests`](evaluation.md#call-tests)。
+7. **服務啟動即退出（`gemini`）**：先
+   `grep -E 'gemini model probe|startup probe failed' out/agi.log | tail -n 5` 判讀。
+   探測前的退出訊息：缺 key＝`--stt-provider gemini requires GEMINI_API_KEY`、缺 model＝
+   `--stt-provider gemini has no default model: set AGI_STT_MODEL`。探測失敗外層為
+   `--stt-provider gemini startup probe failed:`，內層分流——404＝`AGI_STT_MODEL` 無效、
+   401/403＝`GEMINI_API_KEY` 無效、`network error`＝對外 HTTPS 443 不通、其他 HTTP 碼＝
+   上游異常；修正 `.env` 或網路後 `scripts/agi.sh restart`。探測在名冊載入之前，失敗時
+   `out/agi.log` 不會有 `roster:` 行；探測通過才 bind 4573。

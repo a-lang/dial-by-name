@@ -9,8 +9,36 @@
 
 ## 2026-12-19
 
+### Added
+
+- **gemini 啟動模型探測（硬閘門）**：`--stt-provider gemini` 批次啟動在 bind socket 前以
+  免費 metadata `GET /v1beta/models/{model}`（header `x-goog-api-key`、lazy httpx／
+  `http=` 可注入）驗模型與 key——200 通過；404（模型無效）、401/403（key 無效）、
+  連線失敗（網路）、其他非 200 全部 `SystemExit` 拒絕啟動，訊息分流具體原因（404／401/403
+  指向 `.env`，連線失敗指向對外 HTTPS 443）。壞配置死在人工把關的啟動關，運行期 fallback→總機不變。同步
+  `docs/stt.md` §3、`docs/deploy.md` §8、`docs/operations.md` 排障入口、
+  `tests/test_stt_gemini.py`、`tests/test_agi_server.py`；`core.py`／`decision.py` 零改動。
+
 ### Changed
 
+- **未登記部門形狀加音尾（`unknown-dept` 接住同音錯字）**：規則 (a0) 的未登記部門形狀由
+  「字尾」擴為「字尾**或音尾**」——字尾維持部／處／組／科／室五字；音尾收末字任一讀音
+  （無聲調，含多音字全部讀音）∈ `{bu, chu, zu, ke}`；`shi` 刻意排除（師／市／是／事同音，
+  收進來會把「老師」「工程師」類短句誤轉總機）。觸發案例：實撥「管理部」被 STT 聽成
+  同音錯字「館李不」（guan-li-bu 三音全對、字全錯），原本 `no-intent` 掛線；改後走
+  `fallback`（reason `unknown-dept`，播 `not-found`）→ 總機。其餘條件（2–5 字、無候選、
+  無路由意圖詞、非姓氏開頭、第一輪）不動。同步 `docs/decision-logic.md` 規則 0、
+  `GLOSSARY.md`、`docs/agi-protocol.md`、`docs/dialplan.md`、`docs/calls.md` 與測試。
+  L0 golden 無漂移。
+- **未登記部門名 → 總機（`unknown-dept`）**：名冊沒有的部門名不再被當騷擾電話掛線。
+  規則 (a0) 新增例外：整句（正規化後）2–5 字、以部／處／組／科／室結尾、無候選、
+  無路由意圖詞、非姓氏開頭 → `fallback`（reason `unknown-dept`，播 `not-found`）；
+  對齊 (a0b)「聽錯不是來電者的錯」先例。實撥觸發案例「管理部」「设计部」（簡體經
+  `core.normalize` 轉繁後判定）原本 `hangup`（`no-intent`）＋goodbye，來電者明確在找
+  部門卻被當騷擾電話；亂句（「你們便當店了嗎」，無部門後綴）維持 `no-intent` 掛線，
+  防騷擾設計不動，姓氏開頭殘留（「王大明」）維持重問。同步 `docs/decision-logic.md`
+  規則 0、`docs/agi-protocol.md`、`docs/calls.md`、`scripts/jev_probe.py`（新 reason 映
+  L2）與測試。L0 golden 無漂移。
 - **批次 STT 故障一律落總機（政策翻案，與串流對齊）**：批次 provider
   （`elevenlabs-batch`／`openrouter`／`gemini`）營運期故障（壞 key、額度用盡、模型停用、
   斷網）不再讓來電者被掛線——`SttAuthError` 由 `hangup`＋goodbye 改為 `fallback`

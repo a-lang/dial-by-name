@@ -58,6 +58,7 @@ def _write_json(path: Path, obj) -> Path:
     ("no-candidate-retry", "L2"),
     ("no-candidate-giveup", "L2"),
     ("alias-not-found", "L2"),
+    ("unknown-dept", "L2"),
     # L3：設計上不外包（同音／alias／缺名，排在 (d) 之前）
     ("homophone-sibling-ask", "L3"),
     ("homophone-unresolvable", "L3"),

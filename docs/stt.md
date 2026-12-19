@@ -126,9 +126,16 @@ AGI_STT_PROVIDER=elevenlabs-realtime
 
 回滾＝拿掉 `AGI_STT_*` 兩行重啟（回 `elevenlabs-realtime` 預設行為）。
 
-- 金鑰 fail-fast：`elevenlabs-*` 檢查 `ELEVENLABS_API_KEY`、`openrouter` 檢查
+- 金鑰 fail-fast：`elevenlabs-batch` 檢查 `ELEVENLABS_API_KEY`、`openrouter` 檢查
   `OPENROUTER_API_KEY`、`gemini` 檢查 `GEMINI_API_KEY`（缺了拒絕啟動）；只檢查所選
-  provider 對應的 key。
+  provider 對應的 key。`elevenlabs-realtime` 啟動不檢查 key，缺 key 或 401／403 在
+  運行期走 `auth` → `fallback` → 總機（見 [`agi-protocol.md#errors`](agi-protocol.md#errors)）。
+- `gemini` **啟動模型探測（硬閘門）**：啟動時打免費 metadata 端點
+  `GET /v1beta/models/{model}`（header `x-goog-api-key`，免音檔）——200 才放行；
+  404（模型無效）、401/403（key 無效）、連線失敗（網路）、其他非 200 全部拒絕啟動，
+  訊息分流具體原因：404／401/403 指向 `.env`（`AGI_STT_MODEL`／`GEMINI_API_KEY`）、
+  連線失敗指向對外 HTTPS 443、其他非 200 報上游異常；探測通過才 bind socket。
+  運行期 fallback→總機不變。
 - `openrouter`／`gemini` **沒有預設模型**：`AGI_STT_MODEL` 缺了同樣拒絕啟動——
   OpenRouter 聚合器的模型矩陣會變（首個預設 `cohere/transcribe-2` 已被實撥淘汰），
   Gemini Transcribe 2026-12 才改版一次，把模型寫死在 code 等於賭它不再改版；

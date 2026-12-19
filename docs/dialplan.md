@@ -228,8 +228,12 @@ PID／4573／sweeper heartbeat 都要 OK（sweeper DEAD 會回非零），`ss -l
 **STT 對外通不通**（key 有效、外網可達、模型可呼叫；音檔位置見 [`deploy.md#sounds`](deploy.md#sounds)）：
 
 ```bash
-uv run stt_batch.py --audio /var/lib/asterisk/sounds/dbn/zh/welcome.wav
+uv run stt_batch.py --audio /var/lib/asterisk/sounds/dbn/zh/welcome.wav \
+  --stt-provider <elevenlabs|openrouter|gemini> --stt-model <id>
 ```
+
+`--stt-provider` 對應 `.env`：`AGI_STT_PROVIDER=elevenlabs-batch` 用 `elevenlabs`（`--stt-model`
+可省略，預設 `scribe_v2`）；`openrouter`／`gemini` 同名字串且 `--stt-model` 必填。
 
 **決策管線通不通**（不經電話、不經協議層，直接呼叫 handler）：
 
@@ -295,8 +299,12 @@ frames，再看 VAD partial，最後才是文字。**決定何時掛線的仍然
    （PoC 的「key 壞掉不灌爆總機」已於 2026-11-23 翻案）；故障觀測面是 JSONL 的
    `stt_status`／`stream.status`，以及 `scripts/agi.sh status` 的 sweeper liveness。
 
-STT 回 200 但聽成亂句**不算失效**：走正常決策，多半落在 `no-intent` → 掛線。
-除錯時要 `stt_status: "ok"` 配 `reason: "no-intent"` 一起看，才分得出「聽錯」與「壞掉」。
+STT 回 200 但聽成亂句**不算失效**：走正常決策，多半落在 `no-intent` → 掛線。**例外**：短句若
+正好是部門形狀（第一輪、無候選、無路由意圖詞，正規化後 2–5 字、非姓氏開頭，字尾為
+部／處／組／科／室或音尾 ∈ `{bu, chu, zu, ke}`，`shi` 排除），走 `fallback`／`unknown-dept`
+→ 總機而不是掛線（見
+[`decision-logic.md`](decision-logic.md) 規則 0）。除錯時要 `stt_status: "ok"` 配 `reason`
+（`no-intent`／`unknown-dept` 等）一起看，才分得出「聽錯」與「壞掉」。
 
 **wav 即刪**：`result` 走到就刪旁路檔與 `Record` 檔；沒走到 `result` 的分支
 （OPERATOR／HANGUP／ERROR／閘滿 stub）由 sweeper 在 TTL（20 秒）到期時刪。

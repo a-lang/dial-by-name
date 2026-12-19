@@ -206,10 +206,11 @@ stdout ③              失敗案例清單（top3 全落空的）
 - **keyterms 未啟用**：ElevenLabs 的 keyterms 可用來 bias 辨識，但模型輸出簡體、
   送繁體 keyterm 可能白費；需要 A/B 驗證（`stt_batch.py --audio-dir … --truth …` 三組共用同一份 truth）。
 - **`disclose_names=True` 未完整**：四支固定句未實作、`agi_server.py` 沒有旗標（見 [`sounds.md`](sounds.md)）。
-- **STT 全斷沒有 fast-fail**：WS 連不上／中斷且無 transcript → `fallback`／`stream-error` → 總機；
+- **STT 全斷沒有運行期 fast-fail**：串流 WS 連不上／中斷且無 transcript → `fallback`／`stream-error` → 總機；
   `result` 端總預算 3 秒（`RESULT_TIMEOUT`），沒有熔斷、沒有指數退避——WS 卡在握手就是等滿
-  3 秒才落總機。401／403 與壞 key 一律落總機（2026-11-23 翻案 PoC 的掛線；
-  `auth`／`ws` 分界見 [`agi-protocol.md#errors`](agi-protocol.md#errors)）。
+  3 秒才落總機。**運行期** 401／403 與壞 key 一律落總機（2026-11-23 翻案 PoC 的掛線；
+  `auth`／`ws` 分界見 [`agi-protocol.md#errors`](agi-protocol.md#errors)）；`gemini` 的壞模型／壞 key／
+  網路不通在啟動探測即 fast-fail 拒絕啟動（啟動期，見 [`stt.md`](stt.md) §3、[`deploy.md`](deploy.md#start-canary) §8）。
 - **並發閘 4（預設；生產不暴露）**：四個沒走到 `result` 的 session 在 20 秒 TTL 內佔滿閘，期間新話務
   全量落總機（availability cliff）。
 - **TTL 20 秒＝隱私窗口**：OPERATOR／HANGUP／ERROR／閘滿 stub 的 wav 由 sweeper 在 20 秒內刪；

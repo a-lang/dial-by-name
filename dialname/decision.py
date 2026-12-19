@@ -24,6 +24,8 @@ from .core import (
     is_given_name_query,
     looks_incomplete_name,
     needs_clarification,
+    normalize,
+    pinyin_variants,
     rival_of,
 )
 
@@ -32,6 +34,28 @@ from .core import (
 # 2026-11-17 驗收又出現「小米」0.51 → 王小明，所以在這裡設下限。
 # 342 題的 16 筆 single-candidate 最低是 0.8027，0.70 不會動到任何既有指標。
 SINGLE_CANDIDATE_FLOOR = 0.70
+
+# (a0) 未登記部門形狀：字尾維持部／處／組／科／室；音尾收末字任一讀音
+# （含多音字全部讀音）∈ {bu, chu, zu, ke}，接住 STT 同音錯字（例：管理部→館李不）。
+# shi 刻意排除：師／市／是／事同音，收進來會把「老師」「工程師」類短句誤轉總機。
+UNKNOWN_DEPT_SUFFIX_CHARS = ("部", "處", "組", "科", "室")
+UNKNOWN_DEPT_SUFFIX_PINYIN = frozenset({"bu", "chu", "zu", "ke"})
+
+
+def _unknown_dept_shape(normalized: str, surnames: set[str] | None) -> bool:
+    if not (2 <= len(normalized) <= 5):
+        return False
+    if surnames and normalized[:1] in surnames:
+        return False
+    if normalized.endswith(UNKNOWN_DEPT_SUFFIX_CHARS):
+        return True
+    last_readings = {
+        syllable
+        for variant in pinyin_variants(normalized[-1])
+        for syllable in variant
+    }
+    return bool(last_readings & UNKNOWN_DEPT_SUFFIX_PINYIN)
+
 
 # 所有「有找人意圖但收斂不了」的結局都先播這一句，再交給 dialplan 播 to-operator。
 # 沒有它，來電者只會聽到「正在為您轉接總機」，不知道自己為什麼被轉走。
@@ -294,12 +318,18 @@ def decide(
     #      被聽成「报街业务部」：部門正確、殘留「報街」不在噪音表、0 候選，
     #      舊規則直接掛線，等於把一通合法來電當騷擾電話。改成把部門念回去再問一次，
     #      第二輪仍收斂不了就照既有規則 fallback（`no-candidate-giveup` → 總機）。
+    #      **例外三（2026-12-19）**：未登記部門名（整句 2–5 字、以部／處／組／科／室結尾）——
+    #      對齊 (a0b) 的「聽錯不是來電者的錯」：實撥「管理部」「设计部」被當騷擾電話掛線，
+    #      來電者明確在找部門，只是名冊沒這個部門；轉總機而不是掛線，讓人接起來問得出答案。
+    #      亂句不帶部門後綴，維持 `no-intent` 掛線；姓氏開頭殘留仍走 `looks_like_name` 重問。
     looks_like_name = (
         bool(surnames)
         and dept_residual is not None
         and 2 <= len(dept_residual) <= 4
         and dept_residual[:1] in surnames
     )
+    normalized = normalize(utterances[-1]) if utterances else ""
+    unknown_dept_shape = dept is None and _unknown_dept_shape(normalized, surnames)
     if attempt < 2 and not cands and not routing_intent and not bare_dept \
             and not looks_like_name and name_form != "given":
         if dept is not None:
@@ -307,6 +337,8 @@ def decide(
                 "ask", None, None, "dept-scoped-ask",
                 ["sounds/zh/dept-" + dept.dept_id, "sounds/zh/q-dept-who"],
             )
+        if unknown_dept_shape:
+            return Decision("fallback", None, None, "unknown-dept", FALLBACK_SPEECH)
         return Decision("hangup", None, None, "no-intent", ["sounds/zh/goodbye"])
 
     # (a0b) 只講名／小名，但 alias 沒登記 → **not-found 轉總機**（2026-11-16 定案）。
