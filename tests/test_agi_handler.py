@@ -107,15 +107,17 @@ def test_result_always_has_six_keys(directory, tmp_path):
         assert set(result) == {"action", "target", "dept", "speech", "reason", "cands"}
 
 
-def test_auth_error_hangs_up_with_goodbye(directory, tmp_path):
+def test_auth_error_falls_back(directory, tmp_path):
     result = _turn(directory, tmp_path, FakeStt(exc=SttAuthError("bad key", 401)))
-    assert result["action"] == "hangup"
-    assert result["speech"] == ["goodbye"]
+    assert result["action"] == "fallback"
+    assert result["speech"] == []
+    assert result["reason"] == "stt-auth"
 
 
-def test_timeout_retries(directory, tmp_path):
+def test_timeout_falls_back(directory, tmp_path):
     result = _turn(directory, tmp_path, FakeStt(exc=TimeoutError("slow")))
-    assert result["action"] == "retry"
+    assert result["action"] == "fallback"
+    assert result["speech"] == []
     assert result["reason"] == "stt-error"
 
 

@@ -1073,7 +1073,7 @@ def keyterms_from_directory(directory) -> list[str]:
 
 
 class _FailingStt:
-    """重放失敗的 STT：讓 `handle_turn` 走它自己的 retry／stt-error 路徑。"""
+    """重放失敗的 STT：讓 `handle_turn` 走它自己的 fallback／stt-error 路徑。"""
 
     def __init__(self, error: BaseException):
         self.error = error
@@ -1226,7 +1226,7 @@ def _replay_call(ci: int, case: dict, call: LoggedCall, directory, stt,
                                  prev_pids=prev)
             error_text = ""
         else:
-            # 用失敗的 STT 重跑，決策才會跟生產的 retry／stt-error 一致。
+            # 用失敗的 STT 重跑，決策才會跟生產的 fallback／stt-error 一致。
             result = handle_turn(wav, index, stt=_FailingStt(error), directory=directory,
                                  prev_pids=prev)
             error_text = _error_label(error)

@@ -245,7 +245,7 @@ print(handle_turn('/var/lib/asterisk/sounds/dbn/zh/welcome.wav', 1, stt=SttClien
 
 判讀：`welcome` 的內容是「請說出您要找的部門或姓名」，含路由意圖詞「找」，
 所以**預期得到 `action=ask`／`reason=no-candidate-retry`**（有找人意圖但沒有候選）。
-出現 `retry` 代表 STT 回空字串或呼叫失敗（音檔、key、網路）；`hangup`／`no-intent`
+出現 `retry` 代表 STT 回空字串；`fallback` 代表 STT 呼叫失敗（音檔、key、網路）或決策落總機；`hangup`／`no-intent`
 代表意圖詞判定異常；`route`／`route_dept` 代表名冊或比對異常。
 三項都對再撥號：第一通可用 Local channel 撥 `s@dbn-main` 演練，不佔外線；
 判讀看 JSONL 的 `decision.action`／`decision.reason`（落點見 §3.9）。
@@ -255,7 +255,7 @@ print(handle_turn('/var/lib/asterisk/sounds/dbn/zh/welcome.wav', 1, stt=SttClien
 生產路徑的失敗分流在 `handle_result()`（`dialname/agi.py`）：先看串流錯誤，再看
 frames，再看 VAD partial，最後才是文字。**決定何時掛線的仍然只有 dialplan 的
 `DBN_TRIES`**；adapter 不判斷「第二次空字串就掛線」。
-（`handle_turn()` 只保留給離線工具／批次路徑，它的 401→`hangup` 不套用到電話。）
+（`handle_turn()` 用於離線工具／批次路徑，失敗語意與串流一致：系統故障 → `fallback` → 總機、空 → `retry`。）
 
 | 情況 | `DBN_ACTION` | `DBN_REASON` | JSONL `stt_status` | 來電者聽到 | 誰決定 |
 |---|---|---|---|---|---|

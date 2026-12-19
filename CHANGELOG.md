@@ -11,6 +11,20 @@
 
 ### Changed
 
+- **批次 STT 故障一律落總機（政策翻案，與串流對齊）**：批次 provider
+  （`elevenlabs-batch`／`openrouter`／`gemini`）營運期故障（壞 key、額度用盡、模型停用、
+  斷網）不再讓來電者被掛線——`SttAuthError` 由 `hangup`＋goodbye 改為 `fallback`
+  （reason `stt-auth`，不再播 goodbye）、`SttError`／`OSError` 由 `retry`（直到
+  `DBN_TRIES` 用盡掛線）改為 `fallback`（reason `stt-error`）；空逐字稿維持 `retry`
+  （`stt-empty`，來電者驅動），`stt_status` 觀測字串不變。觸發案例：無效模型 → 404 →
+  `SttError` 重試兩輪後 dialplan 掛線；無效 key → 401 → `hangup`＋goodbye。理由：
+  營運期故障必須落到人（啟動已有 key fail-fast 把關）＋串流路徑 401 翻案前例＋
+  website／README「連不出去＝每通 fallback 到總機，不是掛線」行銷承諾對齊。
+  `docs/agi-protocol.md` §6 新增契約一致性條款（串流與批次電話層失敗語意必須一致；
+  允許差異只有觀測分類字串——串流 `auth`／`ws`、批次 HTTP 碼；新增 provider 不得引入
+  電話層行為分岔）；同步 `docs/agi-protocol.md` 批次段與 §8、`docs/operations.md`、
+  `docs/dialplan.md`、`docs/architecture.md`、`tests/test_agi_batch.py`、
+  `tests/test_agi_handler.py`。dialplan、三個 STT adapter、`core.py` 零改動。
 - **Gemini Transcribe 1 實撥通過、接替 mai 定案**：2026-12-19 場次
   （`out/calls/gemini-transcribe/`）18 通 auto＋2 通 manual（#19 silence／#20 dtmf-operator
   未執行）、24 輪；`scripts/calls.py stats` 延遲 p50 2773ms／p95 3628ms／max 3726ms；

@@ -70,7 +70,7 @@ flowchart TD
 
 **批次模式**（`AGI_STT_PROVIDER=elevenlabs-batch|openrouter|gemini`）：`start` 只登記 session
 （不開 WS，並發閘／TTL／兩檔清理照舊），`result` 進門才整檔轉錄——走同一個 `handle_turn`
-（401→`hangup`、錯誤／空→`retry`、未預期→`fallback`，失敗語意與 realtime 路徑完全一致）。代價：來電者在
+（系統故障一律 `fallback` → 總機、空→`retry`、未預期→`fallback`，失敗語意與 realtime 路徑一致）。代價：來電者在
 processing 播音後多等轉錄時間（HTTP 逾時 12 秒，低於 AGI handler 25 秒 deadline）；
 回滾＝拿掉 `AGI_STT_PROVIDER` 重啟。
 參數、回傳與 `Decision` → PBX 對映見 [`agi-protocol.md`](agi-protocol.md)。

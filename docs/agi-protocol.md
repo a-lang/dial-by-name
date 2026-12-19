@@ -141,9 +141,14 @@ JSONL 的 `stream.error`／`stream.detail`（分類維持現狀；電話層行�
 （`StopMixMonitor` 後必定至少 flush 一次）。
 
 **批次 STT**（`AGI_STT_PROVIDER=elevenlabs-batch|openrouter|gemini`）沒有 WS：`start` 只登記
-session，`result` 進門才整檔轉錄。失敗語意走 `handle_turn` 既有契約：`SttAuthError`（401）
-→ `hangup`＋goodbye、`SttError`／OSError → `retry`、空逐字稿 → `retry`、未預期 →
-`fallback`；對應的 `stt_status` 是 HTTP 狀態碼字串（如 `"401"`）或 `"timeout"`。
+session，`result` 進門才整檔轉錄。失敗語意與串流一致：`SttAuthError`（401／403）與
+`SttError`／OSError（含 404／5xx／網路）一律 `fallback` → 總機（reason `stt-auth`／
+`stt-error` 保留供排障）、空逐字稿 → `retry`、未預期 → `fallback`；對應的 `stt_status`
+是 HTTP 狀態碼字串（如 `"401"`／`"404"`）或 `"timeout"`。
+
+**契約一致性條款**：串流與批次的電話層失敗語意必須一致——系統故障一律 `fallback` →
+總機，空逐字稿／沉默一律 `retry`；允許的差異只有觀測分類字串（串流 `auth`／`ws` 等、
+批次 HTTP 狀態碼／例外名如 `"401"`／`"timeout"`）。新增 provider 不得引入電話層行為分岔。
 
 ## 7. 每輪 JSONL（`out/calls/YYYYMMDD.jsonl`）
 
@@ -173,4 +178,4 @@ session，`result` 進門才整檔轉錄。失敗語意走 `handle_turn` 既有�
 |---|---|
 | 逐字稿 → 候選 **1:N** | 一句話收斂出最多 `top_k` 個候選（預設 20，決策只用前幾個） |
 | 候選 → 澄清句 **N:1** | 預設只播一句「請說全名」（不列姓名）；只有 `disclose_names=True` 時才退化成「N 選 1」（同姓或同音、且 ≥ top×0.8） |
-| `DBN_ACTION` 六值 → `Decision.action` 五值 | `retry` 是**傳輸層**值：串流 `handle_result()` 只有沉默（`no-speech`：無 commit 且無 partial）與空逐字稿（`empty`，經 `handle_turn()`）→ `retry`；STT 失敗（`session.error`：auth／ws／timeout…）一律 `fallback`。**批次 STT**（`AGI_STT_PROVIDER=elevenlabs-batch|openrouter|gemini`）的電話層走 `handle_turn()` 語意：401→`hangup`、STT 錯誤／空→`retry`、未預期→`fallback`。上限由 dialplan 的 `DBN_TRIES` 決定（見 [`dialplan.md`](dialplan.md) §3.9） |
+| `DBN_ACTION` 六值 → `Decision.action` 五值 | `retry` 是**傳輸層**值：串流 `handle_result()` 只有沉默（`no-speech`：無 commit 且無 partial）與空逐字稿（`empty`，經 `handle_turn()`）→ `retry`；STT 失敗（`session.error`：auth／ws／timeout…）一律 `fallback`。**批次 STT**（`AGI_STT_PROVIDER=elevenlabs-batch|openrouter|gemini`）的電話層與串流一致：STT 失敗一律 `fallback` → 總機、空→`retry`、未預期→`fallback`。上限由 dialplan 的 `DBN_TRIES` 決定（見 [`dialplan.md`](dialplan.md) §3.9） |

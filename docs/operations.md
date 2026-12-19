@@ -108,16 +108,20 @@ jsonl: 2026-11-26T09:59:58+08:00  /opt/dial-by-name/out/calls/20261126.jsonl
 ```bash
 cd /opt/dial-by-name
 cp -p .env /tmp/dbn.env.bak
-sed -i '/^ELEVENLABS_API_KEY=/s/=.*/=/' .env   # AGI_STT_PROVIDER=elevenlabs-realtime／elevenlabs-batch（未設＝預設）
-# sed -i '/^OPENROUTER_API_KEY=/s/=.*/=/' .env  # AGI_STT_PROVIDER=openrouter
-# sed -i '/^GEMINI_API_KEY=/s/=.*/=/' .env      # AGI_STT_PROVIDER=gemini
+sed -i '/^ELEVENLABS_API_KEY=/s/=.*/=/' .env   # 串流 AGI_STT_PROVIDER=elevenlabs-realtime（未設＝預設）
+# 批次 provider：缺 key 會拒絕啟動，演練請把對應 key 改成無效值
+# sed -i '/^ELEVENLABS_API_KEY=/s/=.*/=invalid/' .env  # AGI_STT_PROVIDER=elevenlabs-batch
+# sed -i '/^OPENROUTER_API_KEY=/s/=.*/=invalid/' .env  # AGI_STT_PROVIDER=openrouter
+# sed -i '/^GEMINI_API_KEY=/s/=.*/=invalid/' .env      # AGI_STT_PROVIDER=gemini
 scripts/agi.sh restart
-# 撥一通 → out/calls/YYYYMMDD.jsonl 該輪應見 "stt_status":"auth"、"decision":{"action":"fallback"} → 總機
+# 撥一通 → out/calls/YYYYMMDD.jsonl 該輪應見 "decision":{"action":"fallback"} → 總機
+#   stt_status：串流＝"auth"；批次（HTTP 401）＝"401"
 mv /tmp/dbn.env.bak .env && scripts/agi.sh restart
 ```
 
-`auth`（握手 401／403 或缺 key）與 `ws`（WS 事件層錯誤）都落 `fallback` → 總機；
-分類的權威是 [`agi-protocol.md#errors`](agi-protocol.md#errors)。
+串流：`auth`（握手 401／403 或缺 key）與 `ws`（WS 事件層錯誤）都落 `fallback` → 總機；
+批次：無效 key 回 401 記 `stt_status:"401"`，同樣落 `fallback` → 總機（缺 key 在啟動即
+fail-fast，見 [`stt.md`](stt.md)）。分類的權威是 [`agi-protocol.md#errors`](agi-protocol.md#errors)。
 
 <a id="systemd"></a>
 ## 選用：systemd（開機自啟）
