@@ -79,9 +79,10 @@ def test_pure_garbage_without_department_still_hangs_up(directory):
 
 @pytest.mark.parametrize("query", [
     "管理部", "设计部", "管理處", "管理組", "管理科", "管理室", "館李不",
+    "请帮我借管理部", "请帮我转接管理部", "转接管理部",
 ])
 def test_unknown_department_falls_back_to_operator(directory, query):
-    """未登記部門名 → fallback unknown-dept；簡體走 normalize、同音錯字走音尾判定。"""
+    """未登記部門名 → fallback unknown-dept；尾詞判定不受客氣話綴或路由詞影響。"""
     cands, dept, q = directory.search(query)
     assert cands == [] and dept is None
     dec = decide([query], cands, dept, attempt=1,
@@ -90,6 +91,19 @@ def test_unknown_department_falls_back_to_operator(directory, query):
     assert dec.action == "fallback"
     assert dec.reason == "unknown-dept"
     assert dec.speech == ["sounds/zh/not-found"]
+
+
+def test_unknown_department_tail_applies_on_second_attempt(directory):
+    """unknown-dept 獨立規則 attempt 1/2 都適用，不落到 no-candidate-giveup。"""
+    cands, dept, q = directory.search("转接管理部")
+    assert cands == [] and dept is None
+    for attempt in (1, 2):
+        dec = decide(["转接管理部"], cands, dept, attempt=attempt,
+                     departments=directory.departments, dept_residual=q,
+                     surnames=directory.surnames)
+        assert dec.action == "fallback"
+        assert dec.reason == "unknown-dept"
+        assert dec.speech == ["sounds/zh/not-found"]
 
 
 def test_shi_ending_not_treated_as_department(directory):

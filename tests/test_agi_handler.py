@@ -161,7 +161,7 @@ def test_second_turn_department_without_intersection_falls_back(directory, tmp_p
         prev_pids="u002:0.900",              # 上一輪只有客服部的人，與「業務部」無交集
     )
     assert result["action"] == "fallback"
-    assert result["reason"] == "no-candidate-giveup"
+    assert result["reason"] == "unknown-dept"   # 部門被忽略後，第 2 輪「業務部」符合尾詞判定
     assert result["dept"] == ""
     assert result["speech"] == ["not-found"]   # 先說明「無法確認」，再轉總機
 

@@ -144,7 +144,7 @@
       "mode": "auto",
       "turns": ["我要找陳美玲", "人事部"],
       "truth": {"truth_text": "我要找陳美玲", "expect_pid": "u008", "kind": "dept-answer-wrong-sc", "dept_expect": null},
-      "expect": {"action": "fallback", "reason": "no-candidate-giveup", "target": null, "scores": [1.0]}
+      "expect": {"action": "fallback", "reason": "unknown-dept", "target": null, "scores": [1.0]}
     },
     {
       "id": "silence",

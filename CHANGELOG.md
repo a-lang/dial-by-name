@@ -21,6 +21,21 @@
 
 ### Changed
 
+- **unknown-dept 改句尾 ≤5 字尾詞判定、不受路由詞影響**：未登記部門判定從規則 (a0) 的
+  「整句 2–5 字」搬出為獨立規則 (a0c)（(a0b) 之後、(b) 之前）——無候選＋未解析出部門
+  ＋正規化句末 ≤5 字（整句 ≤5 用整句）尾詞長度 ≥2、首字非名冊姓氏、字尾為部／處／組／科／室
+  **或**末字任一讀音 ∈ `{bu, chu, zu, ke}`（含多音字全部讀音，`shi` 維持排除）→
+  `fallback`（reason `unknown-dept`，播 `not-found`）→ 總機，**不論 `routing_intent`、
+  attempt 1/2 都適用**。觸發案例（部署實撥 2026-12-19 19:36）：「请帮我借管理部」——
+  客氣話綴使整句 7 字超出舊上限，且「接」被 STT 聽成同音「借」、字面路由詞比對不認，
+  原本走 `hangup`（`no-intent`）；「请帮我转接管理部」——聽對路由詞反而走
+  `no-candidate-retry` 多耗一輪才 `no-candidate-giveup`。行為翻轉：「转接管理部」第 1 輪
+  由 `no-candidate-retry` 改判 `unknown-dept`；L1 #18 `dept-answer-wrong-sc` 第 2 輪
+  「人事部」（部門被忽略後 `dept=None`）reason 由 `no-candidate-giveup` 改為
+  `unknown-dept`，`action=fallback` 不變；342 題 eval 指標零漂移（無新命中樣本），
+  L1 21 通全通過。同步 `docs/decision-logic.md`、`docs/evaluation.md` §6.2、
+  `docs/agi-protocol.md`、`docs/dialplan.md`、`docs/calls.md`、`GLOSSARY.md`、
+  `data/call_script.json` 與測試；`core.py` 零改動。
 - **未登記部門形狀加音尾（`unknown-dept` 接住同音錯字）**：規則 (a0) 的未登記部門形狀由
   「字尾」擴為「字尾**或音尾**」——字尾維持部／處／組／科／室五字；音尾收末字任一讀音
   （無聲調，含多音字全部讀音）∈ `{bu, chu, zu, ke}`；`shi` 刻意排除（師／市／是／事同音，

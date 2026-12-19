@@ -231,15 +231,20 @@ uv run trace.py "<句子>" --all    # 同上，並列出低於門檻的全部候
 - ⑧ 的 `reason` 值（`unknown-dept`、`no-intent`…）完整對照表見 [`GLOSSARY.md`](../GLOSSARY.md) §6；
   欄位與 `action` 五值見同檔 §5。
 
-### 6.2 實撥覆核與音尾規則案例
+### 6.2 實撥覆核與尾詞判定案例
 
 拿 `out/calls/*.jsonl` 的逐字稿（`stt.text`）餵 `trace.py` 重跑：同一份程式、同一組門檻會重現
 該通電話當下的決策；對不上就代表部署的程式、名冊或參數不同，而不是通話層的差異。
 
-2026-12-19 的音尾規則是 trace 找出來的：原本只比對字面字尾「部／處／組／科／室」，
-來電說「管理部」被 STT 聽成「館李不」時抓不到；跑 trace 第④層看到 `guan li bu`（`不` 的
-讀音 `bu`＝「部」），才發現字尾被同音錯字替換的盲點，於是 `unknown-dept` 加入音尾判定
-（末字任一讀音 ∈ `{bu, chu, zu, ke}`，排除 `shi`；規則見 [`GLOSSARY.md`](../GLOSSARY.md) §6）。
+2026-12-19 的尾詞判定是兩輪實撥與 trace 找出來的：原本形狀判定要求**整句** 2–5 字且無路由
+意圖詞，於是「请帮我借管理部」（客氣話綴 7 字超出上限；「接」被 STT 聽成同音「借」）走
+`hangup`（`no-intent`），「轉接管理部」反而因聽對路由詞走第 1 輪 `no-candidate-retry`、多問
+一輪才給總機；「管理部」被 STT 聽成同音錯字「館李不」時，跑 trace 第④層看到 `guan li bu`
+（`不` 的讀音 `bu`＝「部」）也暴露字尾被同音字替換的盲點。定案改為**句尾 ≤5 字尾詞判定**
+（長度 ≥2、首字非名冊姓氏；字尾為部／處／組／科／室或末字任一讀音 ∈ `{bu, chu, zu, ke}`，
+`shi` 排除），搬到 (a0c) 獨立規則、不看路由意圖詞且 attempt 1/2 都適用——裸講、帶路由詞、
+客氣話綴與同音錯字一律 `fallback`（`unknown-dept`）→ 總機（規則見
+[`docs/decision-logic.md`](decision-logic.md) 與 [`GLOSSARY.md`](../GLOSSARY.md) §6）。
 
 <a id="limits"></a>
 ## 7. 已知限制

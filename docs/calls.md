@@ -52,7 +52,7 @@
 | 15 | same-name-homophone-sc | same-name-homophone-sc | auto | 我要找李佳蓉 | 業務部 | route/direct:confident/2103 |  |
 | 16 | homophone-second-turn | homophone-sc | auto | 資訊部王偉 | 王偉 | fallback/clarify-exhausted |  |
 | 17 | single-candidate-floor-sc | single-candidate-floor-sc | auto | 我要找古廷瑋 | — | route/single-candidate/4105 | 0.70–0.92 唯一候選直轉是政策未定案；update 前須重議。 |
-| 18 | dept-answer-wrong-sc | dept-answer-wrong-sc | auto | 我要找陳美玲 | 人事部 | fallback/no-candidate-giveup |  |
+| 18 | dept-answer-wrong-sc | dept-answer-wrong-sc | auto | 我要找陳美玲 | 人事部 | fallback/unknown-dept |  |
 | 19 | silence | silence | manual | — | — | hangup/stt-empty | 兩次不出聲：決策層兩輪皆 retry/stt-empty，再見掛線由 dialplan 的 DBN_TRIES 決定（docs/dialplan.md §3.9）。 |
 | 20 | dtmf-operator | dtmf-0 | manual | — | — | operator/dtmf-0 |  |
 
@@ -169,7 +169,7 @@
 | `RECORD_STATUS=ERROR` | 錄音本身失敗，吃掉同一份 `DBN_TRIES` 預算；20 通假設錄音成功。dialplan 的 `ERROR` 直接 `Goto(retry)`，不會跑 `result`，所以那一輪沒有 JSONL；先看 Asterisk 的 `RECORD_STATUS` 與 `recordings/` 權限。 |
 | 英文 alias | 名冊有 `David Wang`／`Amy Chen`／`Kevin` 等英文 alias；20 通只驗中文 alias（阿明／小美／筱美）與中文姓名；#14 小米是未登記小名的 `low-confidence-single` 下限案例。英文 STT 拼法與大小寫未驗。 |
 | 同部門同音兄弟 | 部門收斂後仍有 ≥2 個同音候選的情況。目前示範名冊的同音對都刻意跨部門（王偉／汪偉、陳美玲／程美玲、林志明／凌志明），沒有同部門同音對，20 通無從覆蓋；真實名冊要另外抽驗。 |
-| 未登記部門名 | 名冊沒有的部門名（實撥觸發案例「管理部」「设计部」，及同音錯字「管理部」→「館李不」）走 `fallback`（`unknown-dept`）→ 總機；20 通只涵蓋已登記部門，這條由決策層測試覆蓋，見 [`decision-logic.md`](decision-logic.md) 規則 0。 |
+| 未登記部門名 | 名冊沒有的部門名（實撥觸發案例「管理部」「设计部」、同音錯字「館李不」，以及客氣話綴／帶路由詞「请帮我借管理部」「转接管理部」）由句尾 ≤5 字尾詞判定走 `fallback`（`unknown-dept`）→ 總機；20 通只涵蓋已登記部門，這條由決策層測試覆蓋，見 [`decision-logic.md`](decision-logic.md) (a0c)。 |
 
 ## 6. 執行順序
 
