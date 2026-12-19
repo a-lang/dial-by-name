@@ -26,7 +26,7 @@
   2026-12-16 節）；Gemini 輸出簡體由 `core.normalize` 收斂。
 - **串流 vs 批次的行為差異**：串流在收音期間就轉錄，`result` 進門時逐字稿幾乎已就緒
   （實測 p50 231ms）；批次在 `result` 進門才開始整檔轉錄，來電者在 processing 播音後
-  多等轉錄時間（mai 實測 p50 680ms）。
+  多等轉錄時間（mai 實測 p50 680ms、gemini 實測 p50 2773ms）。
 - **回音免疫力是選 provider 的第一個篩子**（機制與分離實驗見
   [`dialplan.md#limits`](dialplan.md#limits)）：串流讀的 side wav 收音窗口會收到無 AEC
   終端（ATA／DECT／PSTN）返回的提示音回音，實測造成轉錯分機；批次讀的 `Record` 主檔
@@ -51,39 +51,40 @@
 
 實撥：8 kHz 電話頻帶、20 通劇本（[`calls.md`](calls.md) §3），`language=zh` 基線。
 OpenRouter 批次三列為 2026-12-16 場次；realtime 基準列為 2026-12-17 場次（ElevenLabs
-WSS 直連、Firefox Web SIP Phone 收音，見 [`../CHANGELOG.md`](../CHANGELOG.md) 2026-12-17 節）。
-Gemini 批次尚未實撥（見 §4 SOP）。
+WSS 直連、Firefox Web SIP Phone 收音，見 [`../CHANGELOG.md`](../CHANGELOG.md) 2026-12-17 節）；
+Gemini 批次為 2026-12-19 場次。
 
 | 模型 | 冒煙 | 實撥 | 短音「阿明」 | 延遲 p50/p95 | 成本 | 判定 |
 |---|---|---|---|---|---|---|
 | `scribe_v3_live`（ElevenLabs 直連 realtime） | — | 18/18 對上劇本、9/9 route 全對（Web SIP Phone） | `阿明` **逐字全對** → route 3102 | 231/249ms | ~$0.000061/s（$0.22/小時） | 基準（串流）：最快最準，但**依賴來電端 AEC**——ATA/DECT/PSTN 類終端會被提示音回音污染（實測 misroute），外線話務應改批次 |
 | `cohere/transcribe-2` | 全對含標點 | 6/8 快篩 | `阿姨` → hangup | 843/1956ms | ~$0.000025/s | 淘汰：短音聲學保真不足 |
-| `microsoft/mai-transcribe-2.5` | 全對含標點 | 17/18＋1 路徑漂移（目標皆正確）、9/9 route 全對 | `阿门` → 0.95 → route 3102 | 680/1490ms | ~$0.000028/s | 定案（觀察期）：對終端零假設，外線話務的正確選項 |
+| `microsoft/mai-transcribe-2.5` | 全對含標點 | 17/18＋1 路徑漂移（目標皆正確）、9/9 route 全對 | `阿门` → 0.95 → route 3102 | 680/1490ms | ~$0.000028/s | 前定案（2026-12-19 由 gemini 接替）：延遲最快、阿明靠拼音層兜底——延遲敏感場景的現成選項 |
 | `stepfun/stepaudio-3-asr-max` | 全對含標點 | 17/18＋1 路徑漂移（目標皆正確） | `阿明` **逐字全對** → route 3102 | 1637/1892ms | ~$0.000167/s | 候選：高保真備援；延遲×2.4、成本×6 於 mai |
-| `gemini-transcribe-1`（Gemini 批次） | 未實測（見 §4 SOP） | 未實測（見 §4 SOP） | 未實測（見 §4 SOP） | 未實測（見 §4 SOP） | 未實測（見 §4 SOP） | 未實測（見 §4 SOP） |
+| `gemini-transcribe-1`（Gemini 批次） | 全對含標點 | 16/18＋2 路徑漂移（目標皆正確）、10/10 route 全對 | `阿明` **逐字全對** → route 3102 | 2773/3628ms | ~$0.000053/s（$0.19/小時） | **定案（2026-12-19 接替 mai）**：保真首要——阿明分水嶺逐字全對、route 全對；代價＝延遲×4 於 mai（來電者多等約 2 秒，仍在 12 秒 timeout 內） |
 
 ### 中文辨識度對照（`language=zh` 基線逐字稿）
 
-| 台詞（原話） | `scribe_v3_live`（realtime） | `cohere/transcribe-2` | `mai-transcribe-2.5` | `stepaudio-3-asr-max` |
-|---|---|---|---|---|
-| 阿明 | `阿明` ✅ | `阿姨` ✗ 不可用詞 → hangup | `阿门`／`阿民` ≈ 同音 → 拼音層接住 | `阿明` ✅ 逐字全對 |
-| 美玲 | `美林` ≈ | （空轉錄 ×2）✗ | `美林` ≈ | `美林` ≈ |
-| 張豪 | `张豪` ✅ | — | `张豪` ✅ | `张豪` ✅ |
-| 陳美玲 | `陈美玲` ✅ | — | `陈美玲` ✅ | `陈美玲` ✅ |
-| 李佳蓉 | `李佳蓉` ✅ 唯一聽對「蓉」 | `李佳荣` ≈ | `李家荣` ≈ | `李佳荣` ≈ |
-| 小美／小米 | `小美`／`小米` ✅ | — | `小美`／`小米` ✅ | `小美`／`小米` ✅ |
-| 鄭博文 | `郑博文` ✅ | `郑伯文` ≈ | `郑博文` ✅ | `郑博文` ✅ |
-| 古廷瑋 | `古亭伟` ≈ | `古廷伟` ≈ | `古廷伟` ≈ | `古廷伟` ≈ |
-| 王先生 | `王先生` ✅ | `王先生` ✅ | `王先生` ✅ | `王先生` ✅ |
+| 台詞（原話） | `scribe_v3_live`（realtime） | `cohere/transcribe-2` | `mai-transcribe-2.5` | `stepaudio-3-asr-max` | `gemini-transcribe-1` |
+|---|---|---|---|---|---|
+| 阿明 | `阿明` ✅ | `阿姨` ✗ 不可用詞 → hangup | `阿门`／`阿民` ≈ 同音 → 拼音層接住 | `阿明` ✅ 逐字全對 | `阿明` ✅ 逐字全對 |
+| 美玲 | `美林` ≈ | （空轉錄 ×2）✗ | `美林` ≈ | `美林` ≈ | `美林` ≈ |
+| 張豪 | `张豪` ✅ | — | `张豪` ✅ | `张豪` ✅ | `张好` ≈ 同音（好↔豪） |
+| 陳美玲 | `陈美玲` ✅ | — | `陈美玲` ✅ | `陈美玲` ✅ | `我要找陈美玲。` ✅ 逐字 |
+| 李佳蓉 | `李佳蓉` ✅ 唯一聽對「蓉」 | `李佳荣` ≈ | `李家荣` ≈ | `李佳荣` ≈ | `我要找李家荣。` ≈ 家↔佳 |
+| 小美／小米 | `小美`／`小米` ✅ | — | `小美`／`小米` ✅ | `小美`／`小米` ✅ | `小美`／`小米` ✅ 兩字都聽對 |
+| 鄭博文 | `郑博文` ✅ | `郑伯文` ≈ | `郑博文` ✅ | `郑博文` ✅ | `我要找郑博文。` ✅ 逐字 |
+| 古廷瑋 | `古亭伟` ≈ | `古廷伟` ≈ | `古廷伟` ≈ | `古廷伟` ≈ | `我要找古亭伟。` ≈ |
+| 王先生 | `王先生` ✅ | `王先生` ✅ | `王先生` ✅ | `王先生` ✅ | `王先生` ✅ |
 
 圖例：✅ 逐字全對；≈ 中文同音變體（決策層拼音比對會接住，可接受）；✗ 不可用詞／空（淘汰）；
 —＝該場次未測。realtime 欄來自 Web SIP Phone 場次（乾淨收音）。
 
 **realtime（`scribe_v3_live`）保真度最高**——「阿明」「李佳蓉」都逐字聽對，是唯一全對
-「蓉」的模型；代價是收音依賴來電端 AEC（見 §1）。已實測批次三家中「阿明」是唯一的
-分水嶺——跨語言同音陷阱（amen）：stepfun 聽對本字、mai 同音詞靠拼音層兜底、cohere
-不可用詞出局；其餘難字 mai 與 stepfun 表現持平，mai 勝在延遲快 2.4 倍——mai 維持定案，
-stepfun 列高保真候選（mai 日後出現不可用詞時的現成備援）。
+「蓉」的模型；代價是收音依賴來電端 AEC（見 §1）。已實測批次四家中「阿明」是唯一的
+分水嶺——跨語言同音陷阱（amen）：stepfun 與 gemini 都聽對本字、mai 同音詞靠拼音層
+兜底、cohere 不可用詞出局。**gemini 以 stepfun 1/3 的成本接替 mai 定案**（2026-12-19）：
+保真首要原則下「阿明」逐字全對、route 全對，代價是延遲約 mai 的 4 倍（來電者多等約
+2 秒，仍在 12 秒 timeout 內）；mai 保留為延遲敏感場景的現成選項，stepfun 維持候選備援。
 
 <a id="switch"></a>
 ## 3. 切換與部署
@@ -91,7 +92,15 @@ stepfun 列高保真候選（mai 日後出現不可用詞時的現成備援）�
 PBX `.env` 改 `AGI_STT_PROVIDER`（完整範本見 [`deploy.md#env`](deploy.md#env)），然後
 `scripts/agi.sh restart`。
 
-**建議配置（`openrouter` 批次）**——`.env` 加兩行：
+**建議配置（`gemini` 批次）**——`.env` 兩行（模型行必填、無預設）；另需 `GEMINI_API_KEY`：
+
+```bash
+AGI_STT_PROVIDER=gemini
+AGI_STT_MODEL=gemini-transcribe-1
+```
+
+**`openrouter`（批次）**——`.env` 兩行（模型行必填、無預設；前定案模型
+`microsoft/mai-transcribe-2.5`）；另需 `OPENROUTER_API_KEY`：
 
 ```bash
 AGI_STT_PROVIDER=openrouter
@@ -104,14 +113,6 @@ AGI_STT_MODEL=microsoft/mai-transcribe-2.5
 ```bash
 AGI_STT_PROVIDER=elevenlabs-batch
 AGI_STT_MODEL=<其他 ElevenLabs 模型>   # 省略＝scribe_v2
-```
-
-**`gemini`（批次）**——`.env` 兩行；模型行必填（無預設，建議 `gemini-transcribe-1`），
-要換其他 Gemini Transcribe 模型才改；另需 `GEMINI_API_KEY`：
-
-```bash
-AGI_STT_PROVIDER=gemini
-AGI_STT_MODEL=gemini-transcribe-1
 ```
 
 **`elevenlabs-realtime`（串流，預設）**——設 provider 一行即可；模型寫死在
@@ -131,8 +132,8 @@ AGI_STT_PROVIDER=elevenlabs-realtime
 - `openrouter`／`gemini` **沒有預設模型**：`AGI_STT_MODEL` 缺了同樣拒絕啟動——
   OpenRouter 聚合器的模型矩陣會變（首個預設 `cohere/transcribe-2` 已被實撥淘汰），
   Gemini Transcribe 2026-12 才改版一次，把模型寫死在 code 等於賭它不再改版；
-  強制顯式讓靜默落在淘汰模型的風險歸零。建議配置：OpenRouter
-  `microsoft/mai-transcribe-2.5`、Gemini `gemini-transcribe-1`。
+  強制顯式讓靜默落在淘汰模型的風險歸零。建議配置：Gemini `gemini-transcribe-1`
+  （定案）；OpenRouter `microsoft/mai-transcribe-2.5`（前定案）。
 - OpenRouter 可用模型查詢（免 key）：
   `curl -fsS https://openrouter.ai/api/v1/audio/transcriptions/models`
 - 離線冒煙（不動 PBX）：

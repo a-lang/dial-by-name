@@ -158,10 +158,10 @@ tail -n 5 out/agi.log
 
 - **`elevenlabs-realtime`**——不設＝預設；串流，邊收音邊轉錄
 - **`elevenlabs-batch`**——批次；轉完收音再整檔轉錄
-- **`openrouter`**——批次；模型可換
+- **`openrouter`**——批次；模型必填、無預設
 - **`gemini`**——批次；模型必填、無預設（`AGI_STT_MODEL`，建議 `gemini-transcribe-1`）
 
-**建議配置＝`openrouter`＋`microsoft/mai-transcribe-2.5`**：對終端類型零假設，實測見
+**建議配置＝`gemini`＋`gemini-transcribe-1`**：對終端類型零假設、聲學保真首要，實測見
 [`docs/stt.md`](docs/stt.md)。
 `elevenlabs-realtime` 回應快、辨識準，但需要來電端具備回音消除——傳統話機與外線
 沒有，提示音回音會混入辨識甚至轉錯分機，因此**接聽外線時應使用批次 provider**。

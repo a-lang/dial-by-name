@@ -7,6 +7,24 @@
 
 純內部重構不必逐條列出；變更行為（決策、門檻、名冊）仍必須寫**改了什麼、為什麼、對指標的影響**。
 
+## 2026-12-19
+
+### Changed
+
+- **Gemini Transcribe 1 實撥通過、接替 mai 定案**：2026-12-19 場次
+  （`out/calls/gemini-transcribe/`）18 通 auto＋2 通 manual（#19 silence／#20 dtmf-operator
+  未執行）、24 輪；`scripts/calls.py stats` 延遲 p50 2773ms／p95 3628ms／max 3726ms；
+  `scripts/calls.py compare` 16/18 通過＋2 漂移（#4 `张好`→ fallback/surname-only、
+  #15 `我要找李家荣。`→ route 2103，目標皆正確）＋0 未跑到／0 對不上／0 STT 崩壞；
+  route 10/10 全對。冒煙全對含標點；中文辨識度：阿明 `阿明` 逐字全對（分水嶺）、
+  陳美玲／小美／鄭博文／王先生逐字對，李佳蓉 `李家荣`、古廷瑋 `古亭伟` 同音變體。
+  成本～$0.000053/s（$0.19/小時，官方定價換算），為 stepfun 的 1/3。定案理由＝保真
+  首要：阿明分水嶺逐字全對、route 全對；代價＝延遲約 mai 的 4 倍（來電者多等約 2 秒，
+  仍在 12 秒 timeout 內）。mai 改列前定案（延遲 680ms 最快、阿明靠拼音層兜底——延遲
+  敏感場景的現成選項），stepfun 維持候選。同步 `docs/stt.md`（比較表、辨識度對照、
+  建議配置改 `gemini`＋`gemini-transcribe-1`、fail-fast 建議值）與 `README.md`／
+  `README.en.md` 建議配置段。
+
 ## 2026-12-18
 
 ### Added

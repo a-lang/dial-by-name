@@ -162,11 +162,11 @@ Four STT providers are supported:
 
 - **`elevenlabs-realtime`** — default when unset; streaming, transcribes while capturing
 - **`elevenlabs-batch`** — batch; transcribes the whole file after capture ends
-- **`openrouter`** — batch; model switchable
+- **`openrouter`** — batch; model required, no default
 - **`gemini`** — batch; model required, no default (`AGI_STT_MODEL`, e.g. `gemini-transcribe-1`)
 
-The recommended configuration is `openrouter` + `microsoft/mai-transcribe-2.5`: it makes no
-assumptions about the caller's endpoint type; live-test results are in
+The recommended configuration is `gemini` + `gemini-transcribe-1`: it makes no
+assumptions about the caller's endpoint type and puts acoustic fidelity first; live-test results are in
 [`docs/stt.md`](docs/stt.md) (Chinese). `elevenlabs-realtime` is fast and accurate, but it needs
 echo cancellation on the caller's endpoint — traditional handsets and outside lines don't
 have it, prompt echo can leak into recognition and even cause a wrong transfer, so **use a
