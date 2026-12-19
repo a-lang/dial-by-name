@@ -199,8 +199,50 @@ stdout ③              失敗案例清單（top3 全落空的）
 **印不出東西是好事**（目前就是空的）—— 代表疑難題與全名題的前三名都沒有落空。
 一旦有內容，就是最該先看的 regression：它比 `top1` 掉分更嚴重（正確答案連前三名都進不去）。
 
+## 6. 單句除錯：`trace.py`
+
+`eval.py` 看語料面，`trace.py` 看單句：把一句話從進管線到 `Decision` 逐層印出，
+是分辨**規則錯**還是**測資錯**的第一步。改決策規則後先 trace 驗單句、再跑 `eval.py`
+看語料面，順序與準則見 [`CONTRIBUTING.md`](../CONTRIBUTING.md)「改行為的順序」。
+
+```bash
+uv run trace.py "<句子>"          # 單句八層；低於門檻的候選只給一行摘要
+uv run trace.py "<句子>" --all    # 同上，並列出低於門檻的全部候選（✗ 行）
+```
+
+八層固定編號與步驟名，`uv run python trace.py "館李不"` 實際輸出對應如下：
+
+| 層 | 印什麼 | 範例（「館李不」） |
+|---|---|---|
+| ① `normalize` | NFKC → 簡轉繁 → 去標點後的「正規化句」 | 「館李不」 |
+| ② `strip_noise` | 剝除稱謂／贅詞／虛詞後的「殘句」，與剝掉的內容（無則 `（無）`） | 「館李不」 剝除：（無） |
+| ③ `dept_match` | 命中的部門（無則 `（無）`） → 殘留 | （無） → 殘留「館李不」 |
+| ④ `pinyin` | `tight`：殘留句的原拼音，多音字**每個讀音組合**以 `\|` 並列（超過 4 組以 `…共 N 組` 截斷）；`loose`：第一組套台灣常見模糊音的版本 | `tight: guan li bu \| guan li fou \| guan li fu`；`loose: guan li bu` |
+| ⑤ `候選池` | 走哪條路徑（首音節桶／部門收斂／全掃）與人數 | 全掃 40 人（桶路徑無候選 → 改用全掃） |
+| ⑥ `候選` | 過門檻人數／總評分人數（門檻 `MIN_SCORE` 0.45，單字查詢放寬 0.30）；預設列前 5 名（含權重拆解與 reasons），低於門檻者收成一行摘要；`--all` 時過門檻者全列、低於門檻者逐列 `✗ 姓名（部門） score=… < floor 0.45（當作沒聽懂）` | 0 人過門檻／40 人評分（另有 40 人低於門檻 0.45；最高者 李佳蓉 0.3724，--all 可看） |
+| ⑦ `clarify` | `needs_clarification()` 的建議（要問／不問＋why）；下方 `※` 註記 `decide()` 若改判就寫「不再追問」，再列路由意圖詞與「整句只有部門名」兩旗標 | 要問（no-candidate）；※ decide() 判 fallback（轉總機）（unknown-dept），不再追問；路由意圖詞 無 · 整句只有部門名 否 |
+| ⑧ `decide` | 最終 `Decision`：`action`、`reason`、`confidence`、`speech`、`options` | fallback；reason=unknown-dept · confidence=—；speech=['sounds/zh/not-found']；options=（無） |
+
+### 6.1 判讀：⑦ 只是建議，⑧ 才是最終動作
+
+- ⑦ 的「要問」只是 `needs_clarification()` 對候選的建議，**不是**系統實際會做的事；⑧ 的
+  `action` 才是最終動作（如「館李不」⑦ 要問（no-candidate），⑧ 卻判 `fallback`（`unknown-dept`）
+  直接轉總機，不再多問一輪）。
+- ⑧ 的 `reason` 值（`unknown-dept`、`no-intent`…）完整對照表見 [`GLOSSARY.md`](../GLOSSARY.md) §6；
+  欄位與 `action` 五值見同檔 §5。
+
+### 6.2 實撥覆核與音尾規則案例
+
+拿 `out/calls/*.jsonl` 的逐字稿（`stt.text`）餵 `trace.py` 重跑：同一份程式、同一組門檻會重現
+該通電話當下的決策；對不上就代表部署的程式、名冊或參數不同，而不是通話層的差異。
+
+2026-12-19 的音尾規則是 trace 找出來的：原本只比對字面字尾「部／處／組／科／室」，
+來電說「管理部」被 STT 聽成「館李不」時抓不到；跑 trace 第④層看到 `guan li bu`（`不` 的
+讀音 `bu`＝「部」），才發現字尾被同音錯字替換的盲點，於是 `unknown-dept` 加入音尾判定
+（末字任一讀音 ∈ `{bu, chu, zu, ke}`，排除 `shi`；規則見 [`GLOSSARY.md`](../GLOSSARY.md) §6）。
+
 <a id="limits"></a>
-## 6. 已知限制
+## 7. 已知限制
 
 - **真實 STT 錯誤率未量測**：8 kHz 窄頻＋台灣國語＋姓名，實際 WER／CER 要靠你自己的錄音。合成測資不回答這個問題。
 - **keyterms 未啟用**：ElevenLabs 的 keyterms 可用來 bias 辨識，但模型輸出簡體、
@@ -223,7 +265,7 @@ stdout ③              失敗案例清單（top3 全落空的）
 - **Go 移植**只有對照表（[`GLOSSARY.md#constants`](../GLOSSARY.md#constants) 是唯一來源），沒有實作。
 
 <a id="regression"></a>
-## 7. 回歸與 golden 紀律
+## 8. 回歸與 golden 紀律
 
 - 改 `dialname/`、`eval.py`、`data/people.json` 之後跑 `uv run python -m pytest -q`；`scripts/install-hooks.sh`
   裝的 pre-commit 會在這些路徑 staged 時先跑 L0／L1，非零即拒絕 commit。
