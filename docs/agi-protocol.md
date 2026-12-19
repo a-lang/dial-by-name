@@ -174,7 +174,7 @@ session，`result` 進門才整檔轉錄。失敗語意與串流一致：`SttAut
 | `stream.status` / `.open_ms` / `.commit_ms` | str／int／int | Realtime 串流狀態與耗時；**批次輪次沒有 `stream` 鍵**（`calls.py stats` 以此分類） |
 | `stream.frames` / `.partials` | int／int | 旁路影格數／VAD partial 次數 |
 | `stream.bypass` / `.error` / `.detail` | str／str／str | 旁路檔、錯誤分類（`auth`／`ws`…）、細節 |
-| `candidates[]` | `[{pid, score}]` | 前 5 名候選（`result` 時＝帶回去的 `DBN_CANDS`） |
+| `candidates[]` | `[{pid, score}]` | 前 5 名**人員**候選（`result` 時＝帶回去的 `DBN_CANDS`）。候選一律是「人」——姓名拼音比對的產物；只講部門的輪次（`dept-only`）殘句為空、姓名比對不跑，此欄必為 `[]`，部門路由的目的地看 `decision.target`（`dept_id`） |
 | `decision.action` / `.target` / `.reason` / `.speech` | str／str?／str／str[] | 決策結果（`offline` 路徑另有 `.confidence`） |
 | `stt_status` | str | §6 的分類 |
 | `carried_from_prev` / `dept_ignored` | bool／str | 只在 `handle_turn` 的離線 JSONL（`log_dir` 非 `None`）出現：候選是上一輪經部門過濾來的／這句部門被當成澄清答案且無交集。生產 `handle_result` 的 JSONL 目前不記這兩個欄位 |
