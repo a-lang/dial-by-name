@@ -257,3 +257,40 @@ scripts/agi.sh reload     # 只改名冊（userman／aliases.json）
 - 依賴有變（`pyproject.toml`／`uv.lock` 有動）→ **先重跑第 2 步**再 `restart`。
   `.venv` 與 `uv.lock` 不一致時進程會 import 失敗，log 只看得到 traceback。
 - 只改 `aliases.json`／`departments.json` → `reload` 就夠（SIGHUP 原子重載名冊，進行中的 session 不重置）。
+
+<a id="faq"></a>
+## FAQ：常見部署問題
+
+主線走完卻不對勁，先對下面條目快速定位；分流的權威在各連結的章節，這裡不重複。
+
+### 服務起不來：`out/agi.log` 沒有 `FastAGI listening`
+
+看日誌**最後一行**分流：
+
+- `--stt-provider <provider> startup probe failed: …`——批次 provider 啟動硬閘門擋下：
+  401/403＝`.env` 對應 key 無效、模型無效＝`AGI_STT_MODEL` 有誤、`network error`＝對外
+  HTTPS 443 不通。改好 `.env`（或網路）後 `scripts/agi.sh restart`。完整分流見第 8 步與
+  [`operations.md#logs`](operations.md#logs) 排障第 7 點。
+- Python `Traceback`（import 失敗）＝`.venv` 與 `uv.lock` 不一致——更新後沒重跑
+  `uv sync`。重跑（第 2 步）再 `restart`（第 10 步）。
+
+### 撥進去錄音失敗、通話直接掛線
+
+九成是 `recordings/`：目錄不存在，或被 chown 成 root（Asterisk daemon 寫不進去）。
+以第 3 步的 probe 用**實際寫入者**驗：
+
+```bash
+sudo -u asterisk touch recordings/.probe && rm -f recordings/.probe
+```
+
+失敗 → `chown asterisk:asterisk recordings && chmod 0770 recordings`，再撥一通。
+`recordings/` 是擁有權矩陣唯一的例外，**不可以**隨部署樹 `chown -R root`
+（見[「部署目錄與服務帳號」](#account)）。
+
+### `roster:` 人數不對，或 reload 一直失敗
+
+- 人數不對：`AGI_SOURCE_DIRECTORY` 沒**逐字**等於 userman 目錄名（大小寫、空格都要對）。
+  改 `.env` 後 `scripts/agi.sh restart`。
+- `reload failed`：先 `uv run scripts/check_aliases.py --source-directory '<你的 directory 名>'`
+  ——最常見是 `aliases.json` 有離職未刪的孤兒 `user_id`；修好再 `reload`（第 5 步、
+  [`operations.md#logs`](operations.md#logs) 排障第 2／3 點）。
