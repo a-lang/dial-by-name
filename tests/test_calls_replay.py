@@ -346,6 +346,24 @@ def test_replay_openrouter_without_key_stops(tmp_path, directory, monkeypatch, c
     assert not (tmp_path / "out").exists()
 
 
+def test_replay_gemini_without_key_stops(tmp_path, directory, monkeypatch, capsys):
+    """gemini 缺 key 要提 GEMINI_API_KEY，不是 ElevenLabs 或 OpenRouter。"""
+    log = tmp_path / "session" / "20261119.jsonl"
+    build_session(log)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr(calls, "ENV_PATH", tmp_path / "no-such.env")
+    monkeypatch.setattr(calls, "REPLAY_DIR", tmp_path / "out")
+
+    code = calls.main(["replay", str(log), "--stt-provider", "gemini",
+                       "--stt-model", "gemini-transcribe-1"])
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "GEMINI_API_KEY 未設定" in captured.err
+    assert "ELEVENLABS_API_KEY" not in captured.err
+    assert not (tmp_path / "out").exists()
+
+
 def test_replay_openrouter_without_model_stops(tmp_path, directory, monkeypatch, capsys):
     """openrouter 無預設模型：缺 --stt-model 要乾淨一行＋exit 2，不是 traceback。"""
     log = tmp_path / "session" / "20261119.jsonl"
@@ -355,6 +373,23 @@ def test_replay_openrouter_without_model_stops(tmp_path, directory, monkeypatch,
     monkeypatch.setattr(calls, "REPLAY_DIR", tmp_path / "out")
 
     code = calls.main(["replay", str(log), "--stt-provider", "openrouter"])
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "沒有預設模型" in captured.err
+    assert "--stt-model" in captured.err
+    assert not (tmp_path / "out").exists()
+
+
+def test_replay_gemini_without_model_stops(tmp_path, directory, monkeypatch, capsys):
+    """gemini 無預設模型：缺 --stt-model 要乾淨一行＋exit 2，不是 traceback。"""
+    log = tmp_path / "session" / "20261119.jsonl"
+    build_session(log)
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    monkeypatch.setattr(calls, "ENV_PATH", tmp_path / "no-such.env")
+    monkeypatch.setattr(calls, "REPLAY_DIR", tmp_path / "out")
+
+    code = calls.main(["replay", str(log), "--stt-provider", "gemini"])
 
     captured = capsys.readouterr()
     assert code == 2
@@ -386,4 +421,30 @@ def test_replay_forwards_provider_and_model(tmp_path, directory, monkeypatch):
 
     assert code == 0
     assert seen == {"provider": "openrouter", "model": "cohere/transcribe-2",
+                    "keyterms": []}
+
+
+def test_replay_forwards_gemini_provider_and_model(tmp_path, directory, monkeypatch):
+    log = tmp_path / "session" / "20261119.jsonl"
+    texts = build_session(log)
+    seen = {}
+
+    class Client:
+        api_key = "k"
+
+        def transcribe(self, path):
+            return SimpleNamespace(text=texts.get(Path(path).name, ""), language="zho")
+
+    def factory(provider, **kwargs):
+        seen.update(provider=provider, **kwargs)
+        return Client()
+
+    monkeypatch.setattr(calls, "make_stt_client", factory)
+
+    code = calls.main(["replay", str(log), "--stt-provider", "gemini",
+                       "--stt-model", "gemini-transcribe-1", "--pause", "0",
+                       "--out", str(tmp_path / "r.json")])
+
+    assert code == 0
+    assert seen == {"provider": "gemini", "model": "gemini-transcribe-1",
                     "keyterms": []}

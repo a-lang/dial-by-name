@@ -17,4 +17,7 @@ recordings/
 # 本地 agent skill（圖表產生，與專案功能無關）
 .agents/
 
+# local-markdown issue tracker（agent skills 的工作檔）
+.scratch/
+
 

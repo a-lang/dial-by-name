@@ -323,7 +323,7 @@
               <span class="layer-tag agi">AGI</span>
             </div>
             <h3 class="title-2"><span class="i18n-zh">轉錄</span><span class="i18n-en">Transcribe</span></h3>
-            <p class="body-5"><span class="i18n-zh">WAV tail 送 ElevenLabs Realtime STT。</span><span class="i18n-en">Send the WAV tail to ElevenLabs Realtime STT.</span></p>
+            <p class="body-5"><span class="i18n-zh">轉錄音訊送 STT：<code>elevenlabs-realtime</code>（預設）讀旁路 wav（<code>MixMonitor</code>）尾段；批次 provider 讀 <code>Record()</code> 主檔整檔（<code>.env</code> 可切）。</span><span class="i18n-en">Audio goes to STT: <code>elevenlabs-realtime</code> (default) sends the bypass wav (MixMonitor) tail; batch providers send the whole <code>Record()</code> main file (switch via <code>.env</code>).</span></p>
             <code class="inline-code">result</code>
           </article>
 
@@ -381,9 +381,12 @@
           <article class="card card-red privacy-card reveal">
             <p class="privacy-label">Outbound</p>
             <h3 class="heading-5"><span class="i18n-zh">唯一外送</span><span class="i18n-en">The only outbound call</span></h3>
-            <p class="body-2"><span class="i18n-zh">語音 → 語音轉文字（ElevenLabs）。</span><span class="i18n-en">Audio to speech-to-text (ElevenLabs).</span></p>
+            <p class="body-2"><span class="i18n-zh">語音 → 語音轉文字（預設 ElevenLabs；<code>.env</code> 可切 OpenRouter／Gemini 批次 provider）。</span><span class="i18n-en">Audio to speech-to-text (ElevenLabs by default; <code>.env</code> can switch to OpenRouter/Gemini batch providers).</span></p>
             <ul>
-              <li><span class="i18n-zh">連不出去＝每通 fallback 到總機，不是掛線。</span><span class="i18n-en">If it cannot connect, every call falls back to the operator instead of hanging up.</span></li>
+              <li>
+                <span class="i18n-zh">連不出去＝每通 fallback 到總機，不是掛線。<code>gemini</code> 啟動時另驗模型／key／網路，失敗拒絕啟動；期間來電由 dialplan <code>AGISTATUS</code> 安全網送總機（<a href="https://github.com/a-lang/dial-by-name/blob/main/docs/deploy.md#start-canary">deploy.md §8</a>）。</span>
+                <span class="i18n-en">If it cannot connect, every call falls back to the operator instead of hanging up. <code>gemini</code> also probes model/key/network at startup and refuses to start on failure; calls during that time go to the operator via the dialplan <code>AGISTATUS</code> safety net (<a href="https://github.com/a-lang/dial-by-name/blob/main/docs/deploy.md#start-canary">deploy.md §8</a>).</span>
+              </li>
             </ul>
           </article>
 
@@ -571,8 +574,8 @@ scripts/agi.sh start</code></pre>
           <details class="faq-item reveal">
             <summary><span class="i18n-zh">語音會送去哪裡？</span><span class="i18n-en">Where does the audio go?</span></summary>
             <div class="faq-answer body-3">
-              <span class="i18n-zh">只有語音轉文字（STT）會送到 ElevenLabs。名冊、拼音比對、部門收斂與決策全部在本機完成。</span>
-              <span class="i18n-en">Only speech-to-text (STT) goes to ElevenLabs. The roster, pinyin matching, department narrowing and every decision stay on your machine.</span>
+              <span class="i18n-zh">只有語音轉文字（STT）會送出：預設 ElevenLabs Realtime STT，<code>.env</code> 可切 OpenRouter／Gemini 批次 provider。名冊、拼音比對、部門收斂與決策全部在本機完成。</span>
+              <span class="i18n-en">Only speech-to-text (STT) goes out: ElevenLabs Realtime STT by default, with <code>.env</code> able to switch to OpenRouter/Gemini batch providers. The roster, pinyin matching, department narrowing and every decision stay on your machine.</span>
             </div>
           </details>
 

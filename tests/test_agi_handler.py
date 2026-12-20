@@ -107,15 +107,17 @@ def test_result_always_has_six_keys(directory, tmp_path):
         assert set(result) == {"action", "target", "dept", "speech", "reason", "cands"}
 
 
-def test_auth_error_hangs_up_with_goodbye(directory, tmp_path):
+def test_auth_error_falls_back(directory, tmp_path):
     result = _turn(directory, tmp_path, FakeStt(exc=SttAuthError("bad key", 401)))
-    assert result["action"] == "hangup"
-    assert result["speech"] == ["goodbye"]
+    assert result["action"] == "fallback"
+    assert result["speech"] == []
+    assert result["reason"] == "stt-auth"
 
 
-def test_timeout_retries(directory, tmp_path):
+def test_timeout_falls_back(directory, tmp_path):
     result = _turn(directory, tmp_path, FakeStt(exc=TimeoutError("slow")))
-    assert result["action"] == "retry"
+    assert result["action"] == "fallback"
+    assert result["speech"] == []
     assert result["reason"] == "stt-error"
 
 
@@ -159,7 +161,7 @@ def test_second_turn_department_without_intersection_falls_back(directory, tmp_p
         prev_pids="u002:0.900",              # 上一輪只有客服部的人，與「業務部」無交集
     )
     assert result["action"] == "fallback"
-    assert result["reason"] == "no-candidate-giveup"
+    assert result["reason"] == "unknown-dept"   # 部門被忽略後，第 2 輪「業務部」符合尾詞判定
     assert result["dept"] == ""
     assert result["speech"] == ["not-found"]   # 先說明「無法確認」，再轉總機
 

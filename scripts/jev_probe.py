@@ -84,7 +84,8 @@ def classify(reason: str) -> str:
     if r.startswith("direct:") or r in ("dept-only", "single-candidate",
                                        "low-confidence-single"):
         return "L1"          # 本地已處置（route／route_dept／floor 以下的 fallback）
-    if r.startswith("no-candidate") or r in ("no-intent", "alias-not-found"):
+    if r.startswith("no-candidate") or r in ("no-intent", "alias-not-found",
+                                             "unknown-dept"):
         return "L2"          # 無候選；(d) 之前就攔走
     if r.startswith("homophone") or r in ("alias-ask", "incomplete-name",
                                          "surname-only", "dept-scoped-ask"):

@@ -228,8 +228,12 @@ PID／4573／sweeper heartbeat 都要 OK（sweeper DEAD 會回非零），`ss -l
 **STT 對外通不通**（key 有效、外網可達、模型可呼叫；音檔位置見 [`deploy.md#sounds`](deploy.md#sounds)）：
 
 ```bash
-uv run stt_batch.py --audio /var/lib/asterisk/sounds/dbn/zh/welcome.wav
+uv run stt_batch.py --audio /var/lib/asterisk/sounds/dbn/zh/welcome.wav \
+  --stt-provider <elevenlabs|openrouter|gemini> --stt-model <id>
 ```
+
+`--stt-provider` 對應 `.env`：`AGI_STT_PROVIDER=elevenlabs-batch` 用 `elevenlabs`（`--stt-model`
+可省略，預設 `scribe_v2`）；`openrouter`／`gemini` 同名字串且 `--stt-model` 必填。
 
 **決策管線通不通**（不經電話、不經協議層，直接呼叫 handler）：
 
@@ -245,7 +249,7 @@ print(handle_turn('/var/lib/asterisk/sounds/dbn/zh/welcome.wav', 1, stt=SttClien
 
 判讀：`welcome` 的內容是「請說出您要找的部門或姓名」，含路由意圖詞「找」，
 所以**預期得到 `action=ask`／`reason=no-candidate-retry`**（有找人意圖但沒有候選）。
-出現 `retry` 代表 STT 回空字串或呼叫失敗（音檔、key、網路）；`hangup`／`no-intent`
+出現 `retry` 代表 STT 回空字串；`fallback` 代表 STT 呼叫失敗（音檔、key、網路）或決策落總機；`hangup`／`no-intent`
 代表意圖詞判定異常；`route`／`route_dept` 代表名冊或比對異常。
 三項都對再撥號：第一通可用 Local channel 撥 `s@dbn-main` 演練，不佔外線；
 判讀看 JSONL 的 `decision.action`／`decision.reason`（落點見 §3.9）。
@@ -255,7 +259,7 @@ print(handle_turn('/var/lib/asterisk/sounds/dbn/zh/welcome.wav', 1, stt=SttClien
 生產路徑的失敗分流在 `handle_result()`（`dialname/agi.py`）：先看串流錯誤，再看
 frames，再看 VAD partial，最後才是文字。**決定何時掛線的仍然只有 dialplan 的
 `DBN_TRIES`**；adapter 不判斷「第二次空字串就掛線」。
-（`handle_turn()` 只保留給離線工具／批次路徑，它的 401→`hangup` 不套用到電話。）
+（`handle_turn()` 用於離線工具／批次路徑，失敗語意與串流一致：系統故障 → `fallback` → 總機、空 → `retry`。）
 
 | 情況 | `DBN_ACTION` | `DBN_REASON` | JSONL `stt_status` | 來電者聽到 | 誰決定 |
 |---|---|---|---|---|---|
@@ -295,8 +299,12 @@ frames，再看 VAD partial，最後才是文字。**決定何時掛線的仍然
    （PoC 的「key 壞掉不灌爆總機」已於 2026-11-23 翻案）；故障觀測面是 JSONL 的
    `stt_status`／`stream.status`，以及 `scripts/agi.sh status` 的 sweeper liveness。
 
-STT 回 200 但聽成亂句**不算失效**：走正常決策，多半落在 `no-intent` → 掛線。
-除錯時要 `stt_status: "ok"` 配 `reason: "no-intent"` 一起看，才分得出「聽錯」與「壞掉」。
+STT 回 200 但聽成亂句**不算失效**：走正常決策，多半落在 `no-intent` → 掛線。**例外**：句尾
+≤5 字（整句 ≤5 用整句）尾詞長度 ≥2、首字非名冊姓氏，字尾為部／處／組／科／室或末字任一讀音
+∈ `{bu, chu, zu, ke}`（`shi` 排除）時，不管有無路由意圖詞、attempt 1/2 都走
+`fallback`／`unknown-dept` → 總機而不是掛線（見
+[`decision-logic.md`](decision-logic.md) (a0c)）。除錯時要 `stt_status: "ok"` 配 `reason`
+（`no-intent`／`unknown-dept` 等）一起看，才分得出「聽錯」與「壞掉」。
 
 **wav 即刪**：`result` 走到就刪旁路檔與 `Record` 檔；沒走到 `result` 的分支
 （OPERATOR／HANGUP／ERROR／閘滿 stub）由 sweeper 在 TTL（20 秒）到期時刪。

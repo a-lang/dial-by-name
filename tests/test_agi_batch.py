@@ -201,31 +201,32 @@ def test_streaming_record_declares_realtime_provider(tmp_path, directory):
 # --------------------------------------------------------------------------- #
 # 失敗語意：沿用 handle_turn 的既有契約（不另外寫一份）
 # --------------------------------------------------------------------------- #
-def test_batch_auth_error_hangs_up_with_goodbye(tmp_path, directory):
+def test_batch_auth_error_falls_back(tmp_path, directory):
     stt = FakeBatch(error=SttAuthError("bad key", status_code=401))
 
     result, _, record, _ = _batch(tmp_path, directory, stt)
 
-    assert result["action"] == "hangup"
-    assert result["speech"] == ["goodbye"]
+    assert result["action"] == "fallback"
+    assert result["speech"] == []
     assert result["reason"] == "stt-auth"
     assert not record.exists()
     assert _logs(tmp_path)[-1]["stt_status"] == "401"
 
 
 @pytest.mark.parametrize("error,status", [
+    (SttError("HTTP 404", status_code=404), "404"),
     (SttError("HTTP 500", status_code=500), "500"),
     (OSError("network down"), "OSError"),
 ])
-def test_batch_stt_or_io_error_retries_and_carries_candidates(
+def test_batch_stt_or_io_error_falls_back(
         tmp_path, directory, error, status):
     stt = FakeBatch(error=error)
 
-    result, _, _, _ = _batch(tmp_path, directory, stt, prev="u003:0.900")
+    result, _, _, _ = _batch(tmp_path, directory, stt)
 
-    assert result["action"] == "retry"
+    assert result["action"] == "fallback"
+    assert result["speech"] == []
     assert result["reason"] == "stt-error"
-    assert result["cands"] == "u003:0.900"     # 下一輪還要收斂
     assert _logs(tmp_path)[-1]["stt_status"] == status
 
 
@@ -371,6 +372,8 @@ def test_batch_provider_builds_one_shared_client(monkeypatch, tmp_path,
         return FakeBatch()
 
     monkeypatch.setattr(agi_server, "make_stt_client", factory)
+    monkeypatch.setattr(agi_server, "verify_elevenlabs_model", lambda model: None)
+    monkeypatch.setattr(agi_server, "verify_openrouter_model", lambda model: None)
     _stop_before_listen(monkeypatch)
 
     with pytest.raises(ReachedServer):

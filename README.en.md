@@ -18,7 +18,7 @@ A Chinese-language "say a name / department → extension" layer for [FreePBX](h
 | Speaking a Chinese name / department → extension on FreePBX | ✅ This project's target scenario |
 | Works right after cloning | ❌ Reference implementation; you must wire userman (FreePBX's user directory) / dialplan / the 19 sound files yourself |
 | English names, multiple languages | ❌ Chinese only for now |
-| Fully off-device voice | ⚠️ Only speech-to-text (STT) goes off-device (ElevenLabs; `.env` can switch to OpenRouter); decisions are 100% local |
+| Fully off-device voice | ⚠️ Only speech-to-text (STT) goes off-device (ElevenLabs; `.env` can switch to OpenRouter / Gemini); decisions are 100% local |
 | High concurrency | ❌ At most 4 concurrent calls; sessions time out and are swept after 20 s (see Known limitations) |
 | Commercial integration | ⚠️ AGPL-3.0-or-later — a copyleft (viral) license; read [`LICENSE`](LICENSE) first before integrating |
 
@@ -28,9 +28,10 @@ A Chinese-language "say a name / department → extension" layer for [FreePBX](h
 |---|---|
 | FreePBX / Asterisk 22+ | Paste the dialplan into `extensions_custom.conf`; the roster comes from FreePBX userman |
 | `uv` + Python 3.11 | The deployment tree's `.venv` is created by `uv sync` |
-| Outbound 443 (WSS to `api.elevenlabs.io`; OpenRouter mode uses HTTPS to `openrouter.ai`) | The only external dependency; if it can't connect, every call goes `fallback` → operator |
+| Outbound 443 (`elevenlabs-realtime` uses WSS to `api.elevenlabs.io`; batch providers use HTTPS only: `elevenlabs-batch` to `api.elevenlabs.io`, `openrouter` to `openrouter.ai`, `gemini` to `generativelanguage.googleapis.com`) | The only external dependency; if it can't connect, every call goes `fallback` → operator. Batch providers also probe model/key/network at startup and refuse to start on failure; calls during that time go to the operator via the dialplan `AGISTATUS` safety net (see [`deploy.md`](docs/deploy.md#start-canary) §8) |
 | `ELEVENLABS_API_KEY` | Only in the deployment tree's `.env`: mode 600, never committed |
 | `OPENROUTER_API_KEY` | Only when `AGI_STT_PROVIDER=openrouter`; same `.env` rules (mode 600, never committed) |
+| `GEMINI_API_KEY` | Only when `AGI_STT_PROVIDER=gemini`; same `.env` rules (mode 600, never committed) |
 | Read-only DB access | `/etc/freepbx.conf` readable, or the four `DBN_MYSQL_*` keys in `.env`; if neither works the server refuses to start |
 | Writable `recordings/` | `Record()` / `MixMonitor()` does not create directories; missing = recording fails |
 
@@ -38,7 +39,7 @@ A Chinese-language "say a name / department → extension" layer for [FreePBX](h
 
 ```
 1. dialplan plays welcome, Record() captures audio; AGI start registers the session and returns immediately
-2. dialplan plays processing, AGI result reads the tail of the bypass wav (the MixMonitor side recording) after capture ends
+2. dialplan plays processing; AGI result transcribes: `elevenlabs-realtime` (streaming) reads the tail of the bypass wav (the MixMonitor side recording), while batch providers (`elevenlabs-batch` / `openrouter` / `gemini`) read the whole `Record()` main file
 3. AGI sends the WAV to STT → transcript (the only outbound hop; ElevenLabs Realtime, or a batch provider via `.env`)
 4. core normalizes, converts to pinyin and fuzzy sounds locally → narrows the roster to a few candidates (at most 20 enter the decision)
 5. decide() returns one of six actions: route / route_dept / ask / retry / fallback / hangup
@@ -157,15 +158,19 @@ userman mode (step 5), the dialplan snippet (step 7), and a smoke-test call (ste
 
 ## STT providers and models
 
-Three STT providers are supported:
+Four STT providers are supported:
 
 - **`elevenlabs-realtime`** — default when unset; streaming, transcribes while capturing
 - **`elevenlabs-batch`** — batch; transcribes the whole file after capture ends
-- **`openrouter`** — batch; model switchable
+- **`openrouter`** — batch; model required, no default
+- **`gemini`** — batch; model required, no default (`AGI_STT_MODEL`, e.g. `gemini-transcribe-1`)
 
-The recommended configuration is `openrouter` + `microsoft/mai-transcribe-2.5`: it makes no
-assumptions about the caller's endpoint type; live-test results are in
-[`docs/stt.md`](docs/stt.md) (Chinese). `elevenlabs-realtime` is fast and accurate, but it needs
+The recommended configuration is `gemini` + `gemini-transcribe-1`: it makes no
+assumptions about the caller's endpoint type and puts acoustic fidelity first; live-test results are in
+[`docs/stt.md`](docs/stt.md) (Chinese). Batch providers probe the model, key and outbound network at
+startup and refuse to start on failure; calls arriving during that time go to the operator via
+the dialplan `AGISTATUS` safety net (see [`docs/deploy.md`](docs/deploy.md#start-canary) §8).
+`elevenlabs-realtime` is fast and accurate, but it needs
 echo cancellation on the caller's endpoint — traditional handsets and outside lines don't
 have it, prompt echo can leak into recognition and even cause a wrong transfer, so **use a
 batch provider when answering outside lines**.
@@ -208,7 +213,7 @@ Full list and failure observability in [`docs/evaluation.md#limits`](docs/evalua
   - dev environment and regression discipline in [`CONTRIBUTING.md`](CONTRIBUTING.md)
 - **STT providers and models**: support matrix, live comparison, switching and the
   testing SOP in [`docs/stt.md`](docs/stt.md) (Chinese)
-- **Look up terms**: fields, enums, constants and abbreviations [`docs/glossary.md#abbreviations`](docs/glossary.md#abbreviations)
+- **Look up terms**: fields, enums, constants and abbreviations [`GLOSSARY.md#abbreviations`](GLOSSARY.md#abbreviations)
 
 ## License & provenance
 

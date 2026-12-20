@@ -52,7 +52,7 @@
 | 15 | same-name-homophone-sc | same-name-homophone-sc | auto | 我要找李佳蓉 | 業務部 | route/direct:confident/2103 |  |
 | 16 | homophone-second-turn | homophone-sc | auto | 資訊部王偉 | 王偉 | fallback/clarify-exhausted |  |
 | 17 | single-candidate-floor-sc | single-candidate-floor-sc | auto | 我要找古廷瑋 | — | route/single-candidate/4105 | 0.70–0.92 唯一候選直轉是政策未定案；update 前須重議。 |
-| 18 | dept-answer-wrong-sc | dept-answer-wrong-sc | auto | 我要找陳美玲 | 人事部 | fallback/no-candidate-giveup |  |
+| 18 | dept-answer-wrong-sc | dept-answer-wrong-sc | auto | 我要找陳美玲 | 人事部 | fallback/unknown-dept |  |
 | 19 | silence | silence | manual | — | — | hangup/stt-empty | 兩次不出聲：決策層兩輪皆 retry/stt-empty，再見掛線由 dialplan 的 DBN_TRIES 決定（docs/dialplan.md §3.9）。 |
 | 20 | dtmf-operator | dtmf-0 | manual | — | — | operator/dtmf-0 |  |
 
@@ -76,11 +76,12 @@
 2. **`target`**：`route` 的分機、`route_dept` 的 `dept_id`（ASCII）必須完全相等；
    `fallback`／`hangup` 應為空。
 3. **`stt_status`**：只存在 JSONL（`out/calls/*.jsonl`）。非 `ok` 時先分辨是哪種：
-   `no-speech`／`empty`（沉默或逐字稿空白，走 `retry`）、`auth`／`unavailable`／`ws`／
+   串流 `no-speech`／`empty`（沉默或逐字稿空白，走 `retry`）、`auth`／`unavailable`／`ws`／
    `dropped`／`timeout`／`internal`（串流失敗，走 `fallback`）、`frames-0`／`partial-only`
-   （旁路檔或 VAD 異常，走 `fallback`）。完整對照見
-   [`agi-protocol.md#errors`](agi-protocol.md#errors)。`stt-empty`／`stt-error` 是決策的 `reason`
-   （離線 `handle_turn` 路徑另有 `401` 之類的 HTTP 碼），不要拿它去解釋決策漂移。
+   （旁路檔或 VAD 異常，走 `fallback`）；批次生產路徑與離線共用 `handle_turn`，值是 HTTP
+   狀態碼字串（如 `"401"`／`"404"`）或 `"timeout"`／例外名。完整對照見
+   [`agi-protocol.md#errors`](agi-protocol.md#errors)。`stt-empty`／`stt-error`／`stt-auth`
+   是決策的 `reason`，不要拿它去解釋決策漂移。
 
 決策漂移一律算失敗。電話層落點（`fallback` 轉總機、401／403 落總機）見 [`dialplan.md`](dialplan.md) §3.9 與
 [`agi-protocol.md#errors`](agi-protocol.md#errors) 的錯誤分類。
@@ -152,7 +153,9 @@
   製造假的 `silent_wrong`；#11（唯一命中）／#14（下限）同理只作驗收證據。
 - **#19–20（manual）**：沒有逐字稿，`eval.py --calls` 本來就跳過（只挑有 `stt.text` 的輪次）。
 
-另外 **401／403** 是操作測試（把 `.env` 的 key 註解掉），不屬於這 14 筆，也不屬於劇本通數（§5）。
+另外 **401／403** 是操作測試，不屬於這 14 筆，也不屬於劇本通數（§5）；演練依 provider 分流
+（串流清空 key 走運行期 auth、批次壞 key／模型／網路在啟動探測即拒），見
+[`operations.md#key-failure`](operations.md#key-failure)。
 
 ## 5. 未涵蓋清單
 
@@ -161,11 +164,12 @@
 
 | 項目 | 為什麼 20 通沒覆蓋 |
 |---|---|
-| 401／403 | key 失效走 `fallback` → 總機（[`agi-protocol.md#errors`](agi-protocol.md#errors)）；20 通都在 key 正常下撥。操作測試另行（`.env` 註解 key），`auth`／`ws` 分類見同一節。 |
+| 401／403 | 運行期 key 失效走 `fallback` → 總機（[`agi-protocol.md#errors`](agi-protocol.md#errors)）；20 通都在 key 正常下撥。操作測試依 provider 分流（串流清空 key 走運行期 auth、批次壞 key／模型／網路在啟動探測即拒），見 [`operations.md#key-failure`](operations.md#key-failure)。 |
 | `Dial` 失敗 | 分機不存在／忙線 → 轉總機。對 queue 目的地**不會觸發**（queue 立刻應答，`DIALSTATUS=ANSWER`），必須實撥才知道。 |
 | `RECORD_STATUS=ERROR` | 錄音本身失敗，吃掉同一份 `DBN_TRIES` 預算；20 通假設錄音成功。dialplan 的 `ERROR` 直接 `Goto(retry)`，不會跑 `result`，所以那一輪沒有 JSONL；先看 Asterisk 的 `RECORD_STATUS` 與 `recordings/` 權限。 |
 | 英文 alias | 名冊有 `David Wang`／`Amy Chen`／`Kevin` 等英文 alias；20 通只驗中文 alias（阿明／小美／筱美）與中文姓名；#14 小米是未登記小名的 `low-confidence-single` 下限案例。英文 STT 拼法與大小寫未驗。 |
 | 同部門同音兄弟 | 部門收斂後仍有 ≥2 個同音候選的情況。目前示範名冊的同音對都刻意跨部門（王偉／汪偉、陳美玲／程美玲、林志明／凌志明），沒有同部門同音對，20 通無從覆蓋；真實名冊要另外抽驗。 |
+| 未登記部門名 | 名冊沒有的部門名（實撥觸發案例「管理部」「设计部」、同音錯字「館李不」，以及客氣話綴／帶路由詞「请帮我借管理部」「转接管理部」）由句尾 ≤5 字尾詞判定走 `fallback`（`unknown-dept`）→ 總機；20 通只涵蓋已登記部門，這條由決策層測試覆蓋，見 [`decision-logic.md`](decision-logic.md) (a0c)。 |
 
 ## 6. 執行順序
 

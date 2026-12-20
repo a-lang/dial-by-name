@@ -32,7 +32,7 @@ Candidate(person: Person, score: float, reasons: list[str])
 Decision(action, target, label, reason, speech: list[str], confidence, options)
 ```
 
-欄位與列舉值見 [`glossary.md`](glossary.md)；部門路由鍵 `dept_id` 的契約見
+欄位與列舉值見 [`GLOSSARY.md`](../GLOSSARY.md)；部門路由鍵 `dept_id` 的契約見
 [`architecture.md`](architecture.md)。
 
 ## 2. `start`：只登記，不設變數
@@ -68,7 +68,7 @@ Decision(action, target, label, reason, speech: list[str], confidence, options)
 | `DBN_TARGET` | `route` 是分機號、`route_dept` 是 `dept_id`；其餘空 | `2101`／`sales` |
 | `DBN_DEPT` | 只有 `route_dept` 時等於 `dept_id`；用來查 queue 與播 `dept-<id>` | `sales` |
 | `DBN_SPEECH` | 依序播放的 clip 名，`&` 分隔；空＝不說話 | `transferring&dept-sales` |
-| `DBN_REASON` | 決策理由（[`glossary.md`](glossary.md) §6）或傳輸層理由 | `direct:confident` |
+| `DBN_REASON` | 決策理由（[`GLOSSARY.md`](../GLOSSARY.md) §6）或傳輸層理由 | `direct:confident` |
 | `DBN_CANDS` | 候選 `pid:score&…`，給**下一輪**收斂用 | `u001:1.0&u002:0.85` |
 
 `DBN_CANDS` 是跨輪唯一的狀態載體：第二輪只講部門時，`result` 用它把上一輪候選收斂到
@@ -94,7 +94,14 @@ Decision(action, target, label, reason, speech: list[str], confidence, options)
 比對不可靠——實撥「美玲」被 STT 聽成「梅林」後，以 0.4816 命中「林志明」並直接轉出去。
 這條路只比對 `aliases`（字面或同音，中英皆可）：唯一命中 → `route`；多人 → `ask`
 （`alias-ask`）；查無但發音像某人的名 → `fallback`（`alias-not-found`）→ 總機。
-亂句（不像任何人的名）仍走 `no-intent` → 掛線，不會被送進總機。
+亂句（不像任何人的名）仍走 `no-intent` → 掛線，不會被送進總機。**未登記部門尾詞**走
+`unknown-dept`（獨立規則 (a0c)，(a0b) 之後、(b) 之前，attempt 1/2 都適用）：無候選、未解析出
+部門，且正規化句末 ≤5 字（整句 ≤5 用整句）尾詞長度 ≥2、首字非名冊姓氏，字尾為部／處／組／科／室
+或末字任一讀音 ∈ `{bu, chu, zu, ke}`（含多音字全部讀音，`shi` 排除以免「老師」等短句誤轉總機）
+→ `fallback` → 總機。**不看路由意圖詞**：裸講「管理部」「设计部」、帶路由詞
+「轉接管理部」、客氣話綴「請幫我借管理部」（7 字仍由句尾 ≤5 字抓到；「接」被聽成同音「借」）
+與同音錯字「館李不」都走同一結局，不再落入 `no-candidate-retry` 重問。
+亂句不帶部門尾詞，仍維持 `no-intent` 掛線。
 
 ## 5. 實測對映（10 句，涵蓋主要分支）
 
@@ -112,8 +119,8 @@ Decision(action, target, label, reason, speech: list[str], confidence, options)
 | `业务部的王伟` | `王偉` | 業務部 | 王偉 1.00 / 王小明 0.77 | N(direct:confident) | **route** | `2101` | `transferring` | — |
 
 注意後三欄的分工：**決策決定「做什麼」，`target` 決定「去哪裡」，`speech` 決定「說什麼」**，
-三者互不推導。表中沒有 `hangup`（`no-intent`）與 alias 分支（`alias-ask`／`alias-not-found`），
-見 §4 與 [`decision-logic.md`](decision-logic.md)。
+三者互不推導。表中沒有 `hangup`（`no-intent`）、`unknown-dept`（名冊沒有的部門名 → 總機）
+與 alias 分支（`alias-ask`／`alias-not-found`），見 §4 與 [`decision-logic.md`](decision-logic.md)。
 
 <a id="errors"></a>
 ## 6. STT 錯誤分類：`auth` 與 `ws`
@@ -140,10 +147,15 @@ JSONL 的 `stream.error`／`stream.detail`（分類維持現狀；電話層行�
 `frames > 0`；`frames` 只用來抓「檔案沒出現」這種系統故障，且只能在 `result` 判定
 （`StopMixMonitor` 後必定至少 flush 一次）。
 
-**批次 STT**（`AGI_STT_PROVIDER=elevenlabs-batch|openrouter`）沒有 WS：`start` 只登記
-session，`result` 進門才整檔轉錄。失敗語意走 `handle_turn` 既有契約：`SttAuthError`（401）
-→ `hangup`＋goodbye、`SttError`／OSError → `retry`、空逐字稿 → `retry`、未預期 →
-`fallback`；對應的 `stt_status` 是 HTTP 狀態碼字串（如 `"401"`）或 `"timeout"`。
+**批次 STT**（`AGI_STT_PROVIDER=elevenlabs-batch|openrouter|gemini`）沒有 WS：`start` 只登記
+session，`result` 進門才整檔轉錄。失敗語意與串流一致：`SttAuthError`（401／403）與
+`SttError`／OSError（含 404／5xx／網路）一律 `fallback` → 總機（reason `stt-auth`／
+`stt-error` 保留供排障）、空逐字稿 → `retry`、未預期 → `fallback`；對應的 `stt_status`
+是 HTTP 狀態碼字串（如 `"401"`／`"404"`）或 `"timeout"`。
+
+**契約一致性條款**：串流與批次的電話層失敗語意必須一致——系統故障一律 `fallback` →
+總機，空逐字稿／沉默一律 `retry`；允許的差異只有觀測分類字串（串流 `auth`／`ws` 等、
+批次 HTTP 狀態碼／例外名如 `"401"`／`"timeout"`）。新增 provider 不得引入電話層行為分岔。
 
 ## 7. 每輪 JSONL（`out/calls/YYYYMMDD.jsonl`）
 
@@ -162,7 +174,7 @@ session，`result` 進門才整檔轉錄。失敗語意走 `handle_turn` 既有�
 | `stream.status` / `.open_ms` / `.commit_ms` | str／int／int | Realtime 串流狀態與耗時；**批次輪次沒有 `stream` 鍵**（`calls.py stats` 以此分類） |
 | `stream.frames` / `.partials` | int／int | 旁路影格數／VAD partial 次數 |
 | `stream.bypass` / `.error` / `.detail` | str／str／str | 旁路檔、錯誤分類（`auth`／`ws`…）、細節 |
-| `candidates[]` | `[{pid, score}]` | 前 5 名候選（`result` 時＝帶回去的 `DBN_CANDS`） |
+| `candidates[]` | `[{pid, score}]` | 前 5 名**人員**候選（`result` 時＝帶回去的 `DBN_CANDS`）。候選一律是「人」——姓名拼音比對的產物；只講部門的輪次（`dept-only`）殘句為空、姓名比對不跑，此欄必為 `[]`，部門路由的目的地看 `decision.target`（`dept_id`） |
 | `decision.action` / `.target` / `.reason` / `.speech` | str／str?／str／str[] | 決策結果（`offline` 路徑另有 `.confidence`） |
 | `stt_status` | str | §6 的分類 |
 | `carried_from_prev` / `dept_ignored` | bool／str | 只在 `handle_turn` 的離線 JSONL（`log_dir` 非 `None`）出現：候選是上一輪經部門過濾來的／這句部門被當成澄清答案且無交集。生產 `handle_result` 的 JSONL 目前不記這兩個欄位 |
@@ -173,4 +185,4 @@ session，`result` 進門才整檔轉錄。失敗語意走 `handle_turn` 既有�
 |---|---|
 | 逐字稿 → 候選 **1:N** | 一句話收斂出最多 `top_k` 個候選（預設 20，決策只用前幾個） |
 | 候選 → 澄清句 **N:1** | 預設只播一句「請說全名」（不列姓名）；只有 `disclose_names=True` 時才退化成「N 選 1」（同姓或同音、且 ≥ top×0.8） |
-| `DBN_ACTION` 六值 → `Decision.action` 五值 | `retry` 是**傳輸層**值：串流 `handle_result()` 只有沉默（`no-speech`：無 commit 且無 partial）與空逐字稿（`empty`，經 `handle_turn()`）→ `retry`；STT 失敗（`session.error`：auth／ws／timeout…）一律 `fallback`。**批次 STT**（`AGI_STT_PROVIDER=elevenlabs-batch|openrouter`）的電話層走 `handle_turn()` 語意：401→`hangup`、STT 錯誤／空→`retry`、未預期→`fallback`。上限由 dialplan 的 `DBN_TRIES` 決定（見 [`dialplan.md`](dialplan.md) §3.9） |
+| `DBN_ACTION` 六值 → `Decision.action` 五值 | `retry` 是**傳輸層**值：串流 `handle_result()` 只有沉默（`no-speech`：無 commit 且無 partial）與空逐字稿（`empty`，經 `handle_turn()`）→ `retry`；STT 失敗（`session.error`：auth／ws／timeout…）一律 `fallback`。**批次 STT**（`AGI_STT_PROVIDER=elevenlabs-batch|openrouter|gemini`）的電話層與串流一致：STT 失敗一律 `fallback` → 總機、空→`retry`、未預期→`fallback`。上限由 dialplan 的 `DBN_TRIES` 決定（見 [`dialplan.md`](dialplan.md) §3.9） |

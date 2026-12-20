@@ -18,7 +18,7 @@
 | FreePBX 上「講中文名字／部門 → 分機」 | ✅ 本專案的目標情境 |
 | clone 完就能用 | ❌ 參考實作；userman（FreePBX 使用者目錄）／dialplan／19 支音檔要自己接 |
 | 英文姓名、多語系 | ❌ 目前只做中文 |
-| 語音完全不外送 | ⚠️ 只有語音轉文字（STT）外送（ElevenLabs；`.env` 可切 OpenRouter）；決策 100% 本地 |
+| 語音完全不外送 | ⚠️ 只有語音轉文字（STT）外送（ElevenLabs；`.env` 可切 OpenRouter／Gemini）；決策 100% 本地 |
 | 高併發 | ❌ 同時處理上限 4 通、session 20 秒逾時自動清理（見已知限制） |
 | 商用整合 | ⚠️ AGPL-3.0-or-later——copyleft 授權（傳染性），商用整合先讀 [`LICENSE`](LICENSE) |
 
@@ -28,9 +28,10 @@
 |---|---|
 | FreePBX／Asterisk 22+ | dialplan 貼 `extensions_custom.conf`；名冊走 FreePBX userman |
 | `uv`＋Python 3.11 | 部署樹的 `.venv` 由 `uv sync` 產生 |
-| 對外 443（WSS 到 `api.elevenlabs.io`；OpenRouter 模式改 HTTPS 到 `openrouter.ai`） | 唯一外部依賴；連不出去＝每通 `fallback` → 總機 |
+| 對外 443（`elevenlabs-realtime` 走 WSS 到 `api.elevenlabs.io`；批次只走 HTTPS：`elevenlabs-batch` 到 `api.elevenlabs.io`、`openrouter` 到 `openrouter.ai`、`gemini` 到 `generativelanguage.googleapis.com`） | 唯一外部依賴；連不出去＝每通 `fallback` → 總機。批次 provider 啟動時另驗模型／key／網路，失敗拒絕啟動；期間來電由 dialplan `AGISTATUS` 安全網送總機（見 [`deploy.md`](docs/deploy.md#start-canary) §8） |
 | `ELEVENLABS_API_KEY` | 只寫部署樹的 `.env`：權限 600、不入版控 |
 | `OPENROUTER_API_KEY` | 僅 `AGI_STT_PROVIDER=openrouter` 時需要；同樣只寫 `.env`、權限 600 |
+| `GEMINI_API_KEY` | 僅 `AGI_STT_PROVIDER=gemini` 時需要；同樣只寫 `.env`、權限 600 |
 | DB 唯讀存取 | `/etc/freepbx.conf` 可讀，或 `.env` 的 `DBN_MYSQL_*` 四鍵；兩邊都不成＝拒絕啟動 |
 | `recordings/` 可寫 | `Record()`／`MixMonitor()` 不會自建目錄；不存在＝錄音失敗 |
 
@@ -38,7 +39,7 @@
 
 ```
 1. dialplan 播 welcome、Record() 收音；AGI start 登記 session 後立即返回
-2. dialplan 播 processing，AGI result 讀收音結束後的旁路 wav（`MixMonitor` 邊錄副本）尾段
+2. dialplan 播 processing，AGI result 轉錄：`elevenlabs-realtime`（串流）讀收音結束後的旁路 wav（`MixMonitor` 邊錄副本）尾段；批次 provider（`elevenlabs-batch`／`openrouter`／`gemini`）讀 `Record()` 主檔整檔
 3. AGI 把 WAV 送 STT → 逐字稿（唯一外送；ElevenLabs Realtime，`.env` 可切批次 provider）
 4. core 在本機做正規化、拼音、模糊音 → 把名冊縮到少數候選（最多保留 20 人進入決策）
 5. decide() 給出六種動作：route／route_dept／ask／retry／fallback／hangup
@@ -153,14 +154,17 @@ tail -n 5 out/agi.log
 
 ## STT 模型與 provider
 
-支援三種 STT provider：
+支援四種 STT provider：
 
 - **`elevenlabs-realtime`**——不設＝預設；串流，邊收音邊轉錄
 - **`elevenlabs-batch`**——批次；轉完收音再整檔轉錄
-- **`openrouter`**——批次；模型可換
+- **`openrouter`**——批次；模型必填、無預設
+- **`gemini`**——批次；模型必填、無預設（`AGI_STT_MODEL`，建議 `gemini-transcribe-1`）
 
-**建議配置＝`openrouter`＋`microsoft/mai-transcribe-2.5`**：對終端類型零假設，實測見
-[`docs/stt.md`](docs/stt.md)。
+**建議配置＝`gemini`＋`gemini-transcribe-1`**：對終端類型零假設、聲學保真首要，實測見
+[`docs/stt.md`](docs/stt.md)。批次 provider 啟動時先驗模型、金鑰與對外網路，失敗拒絕啟動；
+啟動失敗期間來電由 dialplan 的 `AGISTATUS` 安全網送總機（見
+[`docs/deploy.md`](docs/deploy.md#start-canary) §8）。
 `elevenlabs-realtime` 回應快、辨識準，但需要來電端具備回音消除——傳統話機與外線
 沒有，提示音回音會混入辨識甚至轉錯分機，因此**接聽外線時應使用批次 provider**。
 
@@ -198,7 +202,7 @@ tail -n 5 out/agi.log
   - AGI 契約 [`docs/agi-protocol.md`](docs/agi-protocol.md)
   - 開發環境與回歸紀律 [`CONTRIBUTING.md`](CONTRIBUTING.md)
 - **STT provider 與模型**：支援矩陣、實測比較、切換與測試 SOP [`docs/stt.md`](docs/stt.md)
-- **查名詞**：欄位、列舉、常數與縮寫 [`docs/glossary.md`](docs/glossary.md#abbreviations)
+- **查名詞**：欄位、列舉、常數與縮寫 [`GLOSSARY.md`](GLOSSARY.md#abbreviations)
 
 ## 授權與來源
 

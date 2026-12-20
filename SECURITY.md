@@ -7,14 +7,15 @@
 - FastAGI 預設只聽 `127.0.0.1:4573`。**不要**把它暴露到公網或不受信任的網段；
   協議層沒有認證、沒有速率限制、沒有抗 DoS 設計。
 - 電話層（Asterisk）與 AGI 之間是明文 TCP；跨機器部署時請用私有網段或隧道。
-- 系統故障（WS 連不上／中斷／401／403／壞 key）一律 `fallback` → 總機；掛線只留給
-  無意圖／無回應（2026-11-23 定案）。
+- 系統故障（串流 WS 連不上／中斷／401／403／壞 key，以及批次 STT 401／403／5xx／逾時／網路失敗）
+  一律 `fallback` → 總機；批次 provider 壞模型／壞 key／網路不通在啟動探測即拒絕啟動（不 bind、不上線）；
+  掛線只留給無意圖／無回應（2026-11-23 定案）。
 
 ## 敏感資產
 
 | 資產 | 放哪裡 | 規則 |
 |---|---|---|
-| `ELEVENLABS_API_KEY`、`OPENROUTER_API_KEY`（僅 OpenRouter provider）、`DBN_MYSQL_*` | 專案根目錄 `.env`（systemd `EnvironmentFile`） | 權限 `600`、**不入版控**、不隨部署傳輸、不寫進 shell 歷史 |
+| `ELEVENLABS_API_KEY`、`OPENROUTER_API_KEY`（僅 OpenRouter provider）、`GEMINI_API_KEY`（僅 Gemini provider）、`DBN_MYSQL_*` | 專案根目錄 `.env`（systemd `EnvironmentFile`） | 權限 `600`、**不入版控**、不隨部署傳輸、不寫進 shell 歷史 |
 | `data/aliases.json`（小名，含真名） | sidecar | 權限 `600`、**不入版控**、不隨部署傳輸；範本 `data/aliases.example.json` 才是公開的 |
 | 逐人名音檔與 `manifest.json`（只在 `disclose_names=True` 的內線部署） | `/var/lib/asterisk/sounds/dbn/zh/` | 含姓名，與 wav 同權限、不對外 serve、不入版控 |
 | 通話日誌（`out/calls/*.jsonl`）與錄音（`recordings/`） | 本機 | 含逐字稿與決策，屬個資；不入版控、評測完即清 |
@@ -40,4 +41,5 @@
 
 - 沒有認證與授權（來電者身分不參與決策）。
 - 沒有速率限制、退避矩陣、metrics 系統。
-- 401／403／壞 key → `fallback` → 總機（2026-11-23 定案）；掛線只留給無意圖／無回應。
+- 運行期 401／403／壞 key（串流與批次）→ `fallback` → 總機（2026-11-23 定案）；批次 provider 啟動期
+  探測失敗即拒絕啟動；掛線只留給無意圖／無回應。

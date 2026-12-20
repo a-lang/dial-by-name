@@ -7,6 +7,152 @@
 
 純內部重構不必逐條列出；變更行為（決策、門檻、名冊）仍必須寫**改了什麼、為什麼、對指標的影響**。
 
+## 2026-12-20
+
+### Changed
+
+- **啟動探測推廣至全部批次 provider（共用 kernel）**：`openrouter` 與 `elevenlabs-batch`
+  補上與 `gemini` 同款啟動硬閘門——`openrouter`＝`GET /api/v1/key`（Bearer 驗 key）＋
+  `GET /api/v1/audio/transcriptions/models`（免 key 驗模型在清單，建議值
+  `microsoft/mai-transcribe-2.5`）；`elevenlabs-batch`＝`GET /v1/models`（`xi-api-key`）
+  同時驗 key 與模型在清單（預設 `scribe_v2`）；`gemini`＝`GET /v1beta/models/{model}`
+  （`x-goog-api-key`，404 即無效）。任何失敗（401/403 key 無效、模型無效／不在清單、
+  對外網路不通、其他非 200）都在 bind socket 前 `SystemExit` 拒絕啟動，訊息分流具體
+  原因。探測共用邏輯收進 `dialname/stt_client.py` 的 kernel：`probe_json`（單次
+  GET＋JSON 解析＋網路錯誤→`SttError`）、`probe_status_error`（401/403→
+  `SttAuthError` 提對應 key 變數；模型缺失／不在清單→提 `AGI_STT_MODEL`＋建議值；
+  其他 HTTP→附 body 前段）、`verify_model_in_list`（清單包含檢查，抽取函式由 adapter
+  傳入）；三個 adapter 只留端點／header／清單抽取的薄參數；`gemini` 既有 `verify_model`
+  重構到 kernel 上、行為與訊息完全不變（`tests/test_stt_gemini.py` 的 verify_model 測試
+  零修改全綠）。`agi_server.py` 閘門改 `{provider: verify_fn}` dispatch。`elevenlabs-realtime`
+  不動（runtime auth 語意是 `docs/operations.md` key 演練的前提）。同步 `docs/stt.md` §3、
+  `docs/deploy.md` §8、`docs/operations.md`（故障演練／排障第 7 點）、README×2、
+  `SECURITY.md`、`docs/calls.md`、`docs/evaluation.md` 與測試；`core.py`／`decision.py`
+  零改動。
+
+### Fixed
+
+- **`elevenlabs-batch` 啟動探測改打真實轉錄端點（修真環境必失敗）**：原探測
+  `GET /v1/models` 並檢查 `scribe_v2` 在清單——實測該端點只回 TTS 模型、不含任何
+  scribe 系列，STT 沒有清單端點，探測在真環境必失敗（部署端實際撞到 `model
+  'scribe_v2' not found`；測試綠是 mock 清單捏造了 scribe）。改為
+  `POST /v1/speech-to-text`（200ms 靜音 WAV、`model_id` 帶設定值）一次真實轉錄：
+  200 通過、401/403＝key、4xx 提及 model＝`AGI_STT_MODEL`、其他非 200／網路照舊分流。
+  key 只需 Speech to Text 權限（為舊探測在 dashboard 加開的 Models: Read 可收掉）。
+  共用 kernel（`probe_json`／`probe_status_error`／`verify_model_in_list`）與
+  `openrouter`／`gemini` 探測不變；`verify_model` 簽名不變；`SttClient.transcribe()`、
+  `elevenlabs-realtime`、`core.py`／`decision.py` 零改動。測試 mock 改為反映真實 API
+  形狀（不再捏造含 scribe 的清單），斷言 POST multipart 與 WAV 規格。指標不受影響
+  （決策與門檻未動）。同步 `docs/stt.md` §3、`docs/deploy.md` §4／§8、
+  `docs/operations.md` 排障第 7 點。
+
+## 2026-12-19
+
+### Added
+
+- **gemini 啟動模型探測（硬閘門）**：`--stt-provider gemini` 批次啟動在 bind socket 前以
+  免費 metadata `GET /v1beta/models/{model}`（header `x-goog-api-key`、lazy httpx／
+  `http=` 可注入）驗模型與 key——200 通過；404（模型無效）、401/403（key 無效）、
+  連線失敗（網路）、其他非 200 全部 `SystemExit` 拒絕啟動，訊息分流具體原因（404／401/403
+  指向 `.env`，連線失敗指向對外 HTTPS 443）。壞配置死在人工把關的啟動關，運行期 fallback→總機不變。同步
+  `docs/stt.md` §3、`docs/deploy.md` §8、`docs/operations.md` 排障入口、
+  `tests/test_stt_gemini.py`、`tests/test_agi_server.py`；`core.py`／`decision.py` 零改動。
+
+### Changed
+
+- **unknown-dept 改句尾 ≤5 字尾詞判定、不受路由詞影響**：未登記部門判定從規則 (a0) 的
+  「整句 2–5 字」搬出為獨立規則 (a0c)（(a0b) 之後、(b) 之前）——無候選＋未解析出部門
+  ＋正規化句末 ≤5 字（整句 ≤5 用整句）尾詞長度 ≥2、首字非名冊姓氏、字尾為部／處／組／科／室
+  **或**末字任一讀音 ∈ `{bu, chu, zu, ke}`（含多音字全部讀音，`shi` 維持排除）→
+  `fallback`（reason `unknown-dept`，播 `not-found`）→ 總機，**不論 `routing_intent`、
+  attempt 1/2 都適用**。觸發案例（部署實撥 2026-12-19 19:36）：「请帮我借管理部」——
+  客氣話綴使整句 7 字超出舊上限，且「接」被 STT 聽成同音「借」、字面路由詞比對不認，
+  原本走 `hangup`（`no-intent`）；「请帮我转接管理部」——聽對路由詞反而走
+  `no-candidate-retry` 多耗一輪才 `no-candidate-giveup`。行為翻轉：「转接管理部」第 1 輪
+  由 `no-candidate-retry` 改判 `unknown-dept`；L1 #18 `dept-answer-wrong-sc` 第 2 輪
+  「人事部」（部門被忽略後 `dept=None`）reason 由 `no-candidate-giveup` 改為
+  `unknown-dept`，`action=fallback` 不變；342 題 eval 指標零漂移（無新命中樣本），
+  L1 21 通全通過。同步 `docs/decision-logic.md`、`docs/evaluation.md` §6.2、
+  `docs/agi-protocol.md`、`docs/dialplan.md`、`docs/calls.md`、`GLOSSARY.md`、
+  `data/call_script.json` 與測試；`core.py` 零改動。
+- **未登記部門形狀加音尾（`unknown-dept` 接住同音錯字）**：規則 (a0) 的未登記部門形狀由
+  「字尾」擴為「字尾**或音尾**」——字尾維持部／處／組／科／室五字；音尾收末字任一讀音
+  （無聲調，含多音字全部讀音）∈ `{bu, chu, zu, ke}`；`shi` 刻意排除（師／市／是／事同音，
+  收進來會把「老師」「工程師」類短句誤轉總機）。觸發案例：實撥「管理部」被 STT 聽成
+  同音錯字「館李不」（guan-li-bu 三音全對、字全錯），原本 `no-intent` 掛線；改後走
+  `fallback`（reason `unknown-dept`，播 `not-found`）→ 總機。其餘條件（2–5 字、無候選、
+  無路由意圖詞、非姓氏開頭、第一輪）不動。同步 `docs/decision-logic.md` 規則 0、
+  `GLOSSARY.md`、`docs/agi-protocol.md`、`docs/dialplan.md`、`docs/calls.md` 與測試。
+  L0 golden 無漂移。
+- **未登記部門名 → 總機（`unknown-dept`）**：名冊沒有的部門名不再被當騷擾電話掛線。
+  規則 (a0) 新增例外：整句（正規化後）2–5 字、以部／處／組／科／室結尾、無候選、
+  無路由意圖詞、非姓氏開頭 → `fallback`（reason `unknown-dept`，播 `not-found`）；
+  對齊 (a0b)「聽錯不是來電者的錯」先例。實撥觸發案例「管理部」「设计部」（簡體經
+  `core.normalize` 轉繁後判定）原本 `hangup`（`no-intent`）＋goodbye，來電者明確在找
+  部門卻被當騷擾電話；亂句（「你們便當店了嗎」，無部門後綴）維持 `no-intent` 掛線，
+  防騷擾設計不動，姓氏開頭殘留（「王大明」）維持重問。同步 `docs/decision-logic.md`
+  規則 0、`docs/agi-protocol.md`、`docs/calls.md`、`scripts/jev_probe.py`（新 reason 映
+  L2）與測試。L0 golden 無漂移。
+- **批次 STT 故障一律落總機（政策翻案，與串流對齊）**：批次 provider
+  （`elevenlabs-batch`／`openrouter`／`gemini`）營運期故障（壞 key、額度用盡、模型停用、
+  斷網）不再讓來電者被掛線——`SttAuthError` 由 `hangup`＋goodbye 改為 `fallback`
+  （reason `stt-auth`，不再播 goodbye）、`SttError`／`OSError` 由 `retry`（直到
+  `DBN_TRIES` 用盡掛線）改為 `fallback`（reason `stt-error`）；空逐字稿維持 `retry`
+  （`stt-empty`，來電者驅動），`stt_status` 觀測字串不變。觸發案例：無效模型 → 404 →
+  `SttError` 重試兩輪後 dialplan 掛線；無效 key → 401 → `hangup`＋goodbye。理由：
+  營運期故障必須落到人（啟動已有 key fail-fast 把關）＋串流路徑 401 翻案前例＋
+  website／README「連不出去＝每通 fallback 到總機，不是掛線」行銷承諾對齊。
+  `docs/agi-protocol.md` §6 新增契約一致性條款（串流與批次電話層失敗語意必須一致；
+  允許差異只有觀測分類字串——串流 `auth`／`ws`、批次 HTTP 碼；新增 provider 不得引入
+  電話層行為分岔）；同步 `docs/agi-protocol.md` 批次段與 §8、`docs/operations.md`、
+  `docs/dialplan.md`、`docs/architecture.md`、`tests/test_agi_batch.py`、
+  `tests/test_agi_handler.py`。dialplan、三個 STT adapter、`core.py` 零改動。
+- **Gemini Transcribe 1 實撥通過、接替 mai 定案**：2026-12-19 場次
+  （`out/calls/gemini-transcribe/`）18 通 auto＋2 通 manual（#19 silence／#20 dtmf-operator
+  未執行）、24 輪；`scripts/calls.py stats` 延遲 p50 2773ms／p95 3628ms／max 3726ms；
+  `scripts/calls.py compare` 16/18 通過＋2 漂移（#4 `张好`→ fallback/surname-only、
+  #15 `我要找李家荣。`→ route 2103，目標皆正確）＋0 未跑到／0 對不上／0 STT 崩壞；
+  route 10/10 全對。冒煙全對含標點；中文辨識度：阿明 `阿明` 逐字全對（分水嶺）、
+  陳美玲／小美／鄭博文／王先生逐字對，李佳蓉 `李家荣`、古廷瑋 `古亭伟` 同音變體。
+  成本～$0.000053/s（$0.19/小時，官方定價換算），為 stepfun 的 1/3。定案理由＝保真
+  首要：阿明分水嶺逐字全對、route 全對；代價＝延遲約 mai 的 4 倍（來電者多等約 2 秒，
+  仍在 12 秒 timeout 內）。mai 改列前定案（延遲 680ms 最快、阿明靠拼音層兜底——延遲
+  敏感場景的現成選項），stepfun 維持候選。同步 `docs/stt.md`（比較表、辨識度對照、
+  建議配置改 `gemini`＋`gemini-transcribe-1`、fail-fast 建議值）與 `README.md`／
+  `README.en.md` 建議配置段。
+
+## 2026-12-18
+
+### Added
+
+- **Gemini Transcribe 1 批次 STT provider（`gemini`）**：`.env` 設
+  `AGI_STT_PROVIDER=gemini`＋`AGI_STT_MODEL`（無預設、必填；缺了拒絕啟動）＋
+  `GEMINI_API_KEY` 即可改用 Google 第一方 STT；與 `elevenlabs-batch`／`openrouter`
+  同構的批次路徑（`result` 進門整檔轉錄、讀 `Record` 主檔、任何終端回音免疫），
+  模型字串不寫死在 code（建議值 `gemini-transcribe-1` 記在 `docs/stt.md` §3），缺
+  `GEMINI_API_KEY` 拒絕啟動。`dialname/stt_gemini.py` 以 inline base64
+  單一請求 `POST /v1beta/interactions`（平面欄位 `type`／`data`／`mime_type`；不送
+  `mode`＝verbatim、不送 keyterms），自報語言 `cmn-Hans-CN`（官方無 TW／Hant Mandarin
+  變體；簡體輸出由 `core.normalize` 收斂）；401/403→`SttAuthError`（提
+  `GEMINI_API_KEY`、不要重試）、400→`SttRequestError`、其他 ≥400→`SttError`。
+  離線冒煙實際輸出（8 kHz 電話頻帶、真 API）：
+  `uv run python stt_batch.py --audio sounds/zh/welcome.wav --stt-provider gemini --stt-model gemini-transcribe-1` →
+  `{"file": "welcome.wav", "transcript": "您好，请说出您要找的部门或姓名。", "lang": null}`。
+  決策層（`core.py` 評分／門檻／決策順序）零改動；同步 `docs/stt.md`（支援矩陣、實測
+  比較表 gemini 列標「未實測」、切換片段、測試 SOP）、`README.md`／`README.en.md`、
+  `docs/deploy.md`、`GLOSSARY.md`。
+
+### Changed
+
+- **`docs/glossary.md` 搬到根目錄 `GLOSSARY.md`**：對齊 agent skills（Matt Pocock 技能組）
+  的領域詞彙表慣例——技能讀寫根目錄 `GLOSSARY.md`，搬遷可避免技能在根目錄另建第二份
+  詞彙表。內容不變；`GLOSSARY.md` 對外連結改指 `docs/`，README×2、docs×6 的引用、
+  `test_doc_contract.py` 的路徑與 `check_docs_links.py` 的掃描清單（`TOP_FILES` 加入
+  `GLOSSARY.md`）同步。對指標無影響。
+- **新增 agent 設定**：`AGENTS.md` 加 Agent skills 區塊＋`docs/agents/`（issue tracker＝
+  local markdown `.scratch/`、triage 五預設標籤、domain docs 消費規則）；`.scratch/` 入
+  `.gitignore`。對指標無影響。
+
 ## 2026-12-17
 
 ### Changed（行為變更）

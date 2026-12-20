@@ -77,6 +77,69 @@ def test_pure_garbage_without_department_still_hangs_up(directory):
     assert dec.speech == ["sounds/zh/goodbye"]
 
 
+@pytest.mark.parametrize("query", [
+    "管理部", "设计部", "管理處", "管理組", "管理科", "管理室", "館李不",
+    "请帮我借管理部", "请帮我转接管理部", "转接管理部",
+])
+def test_unknown_department_falls_back_to_operator(directory, query):
+    """未登記部門名 → fallback unknown-dept；尾詞判定不受客氣話綴或路由詞影響。"""
+    cands, dept, q = directory.search(query)
+    assert cands == [] and dept is None
+    dec = decide([query], cands, dept, attempt=1,
+                 departments=directory.departments, dept_residual=q,
+                 surnames=directory.surnames)
+    assert dec.action == "fallback"
+    assert dec.reason == "unknown-dept"
+    assert dec.speech == ["sounds/zh/not-found"]
+
+
+def test_unknown_department_tail_applies_on_second_attempt(directory):
+    """unknown-dept 獨立規則 attempt 1/2 都適用，不落到 no-candidate-giveup。"""
+    cands, dept, q = directory.search("转接管理部")
+    assert cands == [] and dept is None
+    for attempt in (1, 2):
+        dec = decide(["转接管理部"], cands, dept, attempt=attempt,
+                     departments=directory.departments, dept_residual=q,
+                     surnames=directory.surnames)
+        assert dec.action == "fallback"
+        assert dec.reason == "unknown-dept"
+        assert dec.speech == ["sounds/zh/not-found"]
+
+
+def test_shi_ending_not_treated_as_department(directory):
+    """shi 不進音尾集合：「老師」維持 no-intent 掛線，不誤轉總機。"""
+    cands, dept, q = directory.search("老師")
+    assert cands == [] and dept is None
+    dec = decide(["老師"], cands, dept, attempt=1,
+                 departments=directory.departments, dept_residual=q,
+                 surnames=directory.surnames)
+    assert dec.action == "hangup"
+    assert dec.reason == "no-intent"
+    assert dec.speech == ["sounds/zh/goodbye"]
+
+
+def test_garbage_without_department_suffix_still_hangs_up(directory):
+    cands, dept, q = directory.search("你們便當店了嗎")
+    assert cands == [] and dept is None
+    dec = decide(["你們便當店了嗎"], cands, dept, attempt=1,
+                 departments=directory.departments, dept_residual=q,
+                 surnames=directory.surnames)
+    assert dec.action == "hangup"
+    assert dec.reason == "no-intent"
+    assert dec.speech == ["sounds/zh/goodbye"]
+
+
+def test_surname_start_residual_still_retries(directory):
+    """姓氏開頭殘留維持重問，不被 unknown-dept 例外搶走。"""
+    cands, dept, q = directory.search("王大明")
+    assert cands == [] and dept is None
+    dec = decide(["王大明"], cands, dept, attempt=1,
+                 departments=directory.departments, dept_residual=q,
+                 surnames=directory.surnames)
+    assert dec.action == "ask"
+    assert dec.reason == "no-candidate-retry"
+
+
 def test_dept_scoped_ask_second_round_falls_back_to_operator(directory):
     """追問後第二輪仍 0 候選 → 既有收斂路徑：fallback → 總機，不再問第三次。"""
     text = "报街业务部"                 # 實撥 #7 的 STT 殘骸（簡體）

@@ -20,11 +20,11 @@
 | 2 | `git`＋`uv` | `git --version && uv --version`。缺 `uv`：`curl -LsSf https://astral.sh/uv/install.sh \| sh`（裝完重開 shell） |
 | 3 | 服務帳號 | **`root`**（部署樹管理與 AGI 服務同帳號）；`recordings/` 例外維持 asterisk 可寫，見下節矩陣 |
 | 4 | 操作帳號＝`root` | 部署全程以 root 直接操作；`fwconsole` 本來就只有 root 能跑 |
-| 5 | 對外 443（WSS 到 `api.elevenlabs.io`） | 唯一外部依賴；連不出去＝每通 `fallback` → **總機**（不是掛線） |
+| 5 | 對外 443（`elevenlabs-realtime` 走 WSS 到 `api.elevenlabs.io`；批次 provider 只走 HTTPS：`elevenlabs-batch` 到 `api.elevenlabs.io`、`openrouter` 到 `openrouter.ai`、`gemini` 到 `generativelanguage.googleapis.com`） | 唯一外部依賴；連不出去＝每通 `fallback` → **總機**（不是掛線）；批次 provider 啟動探測失敗則拒絕啟動，期間來電經 dialplan `AGISTATUS` 安全網送總機 |
 | 6 | 本機 `127.0.0.1:4573` | Asterisk→AGI 走 loopback、僅本機；不必開防火牆，也不要對外 listen |
 | 7 | DB 唯讀存取 | `/etc/freepbx.conf` 可讀（root 恆可讀），或 `.env` 補齊 `DBN_MYSQL_*` 四鍵；兩邊都不成＝拒絕啟動 |
 | 8 | FreePBX 設定面 | `DBN_OPERATOR` 的落點（總機分機／ring group）、Inbound Route／Custom Destination；貼法見 [`dialplan.md#snippet`](dialplan.md#snippet) |
-| 9 | `ELEVENLABS_API_KEY` | 只寫進部署樹的 `.env`（第 4 步），不進指令行、不進版控 |
+| 9 | `ELEVENLABS_API_KEY`（批次 provider 另依所選備 `OPENROUTER_API_KEY`／`GEMINI_API_KEY`） | 只寫進部署樹的 `.env`（第 4 步），不進指令行、不進版控 |
 
 <a id="account"></a>
 ## 部署目錄與服務帳號
@@ -133,6 +133,7 @@ DBN_MYSQL_USER=dbn_ro
 DBN_MYSQL_PASS=
 DBN_MYSQL_DB=asterisk
 OPENROUTER_API_KEY=
+GEMINI_API_KEY=
 AGI_STT_PROVIDER=
 AGI_STT_MODEL=
 EOF
@@ -145,11 +146,20 @@ chmod 600 .env
   拿掉這兩行則退回 `data/people.json` 示範名冊（40 人，僅供離線開發）。
 - `DBN_MYSQL_*` 四鍵全有才用；缺任一 fallback `/etc/freepbx.conf`（root 恆可讀），
   兩邊都不齊或連線失敗 → 拒絕啟動。
-- `AGI_STT_PROVIDER`＝正式通話的 STT（不設或空＝`elevenlabs-realtime` 預設行為）；
-  `AGI_STT_MODEL` 僅批次 provider 有意義。三 provider 矩陣、定案模型建議、
-  切換與回滾語法見 [`stt.md`](stt.md)。
+- `AGI_STT_PROVIDER`＝正式通話的 STT（不設或空＝`elevenlabs-realtime` 預設行為；可設
+  `elevenlabs-batch`／`openrouter`／`gemini`）；`AGI_STT_MODEL` 僅批次 provider 有意義。
+  四 provider 矩陣、定案模型建議、切換與回滾語法見 [`stt.md`](stt.md)。
 - `OPENROUTER_API_KEY` 僅 `AGI_STT_PROVIDER=openrouter` 時必填（缺了拒絕啟動）；
   同 provider 的 `AGI_STT_MODEL` 也必填（openrouter 無預設模型，缺了拒絕啟動）。
+  啟動時另走啟動探測（`/api/v1/key` 驗 key＋模型清單驗模型），任何失敗拒絕啟動。
+- `GEMINI_API_KEY` 僅 `AGI_STT_PROVIDER=gemini` 時必填（缺了拒絕啟動）；
+  同 provider 的 `AGI_STT_MODEL` 也必填（gemini 無預設模型，缺了拒絕啟動；建議
+  `gemini-transcribe-1`）。切成 Gemini：`AGI_STT_PROVIDER=gemini`＋
+  `AGI_STT_MODEL=gemini-transcribe-1`＋`GEMINI_API_KEY`。啟動時另以啟動探測驗模型／
+  key／網路，任何失敗拒絕啟動（見第 8 步）。
+- `ELEVENLABS_API_KEY` 於 `AGI_STT_PROVIDER=elevenlabs-batch` 時必填（缺了拒絕啟動；
+  `AGI_STT_MODEL` 可省略＝`scribe_v2`）；啟動時另以一次 200ms 靜音 WAV 轉錄請求做啟動
+  探測，驗 key 與模型，任何失敗拒絕啟動（見第 8 步）。`elevenlabs-realtime` 不做啟動探測。
 
 <a id="aliases"></a>
 ### 5. `data/aliases.json`（userman 名冊的別名 sidecar）
@@ -201,6 +211,7 @@ asterisk -rx 'dialplan reload'
 以 asterisk 身分即可。）**不要**放進 `[from-internal-custom]`：它永遠被 include 進 `from-internal`，
 `exten => s` 會變成內部分機可撥。
 
+<a id="start-canary"></a>
 ### 8. 啟動 FastAGI＋金絲雀
 
 ```bash
@@ -210,7 +221,21 @@ tail -n 5 out/agi.log
 ```
 
 金絲雀必須看到 `roster: source='…' people=N aliases=M departments=D`，且 `people=N` 對上名冊真實人數。
-啟停細節、`status` 判定與人員異動見 [`operations.md`](operations.md)。
+批次 provider（`elevenlabs-batch`／`openrouter`／`gemini`）啟動時會先做啟動探測：
+`elevenlabs-batch` 打 `POST https://api.elevenlabs.io/v1/speech-to-text`（`xi-api-key`、
+200ms 靜音 WAV、`model_id`）直接驗 key＋模型——ElevenLabs 的 `GET /v1/models` 只回
+TTS 模型、不含 scribe，STT 沒有清單端點；`openrouter` 先打 `GET https://openrouter.ai/api/v1/key`
+（Bearer）驗 key，再免 key 打 `GET https://openrouter.ai/api/v1/audio/transcriptions/models`
+驗模型在清單；`gemini` 打免費 metadata
+`GET https://generativelanguage.googleapis.com/v1beta/models/{model}`（`x-goog-api-key`）。
+任何失敗（key 無效 401/403、模型無效／不在清單、對外網路不通、其他非 200）都**拒絕啟動**
+——`agi.log` 印出具體原因（401/403／模型問題指向 `.env` 的對應 key 或 `AGI_STT_MODEL`，
+連線失敗指向對外 HTTPS 443），server 不 bind 4573；探測通過才出現 `FastAGI listening`。
+**探測在名冊載入之前**：探測失敗時 `out/agi.log` 不會有 `roster:` 行，日誌最後是
+`--stt-provider <provider> startup probe failed: …`，別誤判成名冊問題。
+`elevenlabs-realtime` 不做啟動探測，維持運行期 `auth` → `fallback` → 總機語意
+（故障演練見 [`operations.md`](operations.md)）。運行期故障照舊 fallback→總機。啟停細節、
+`status` 判定與人員異動見 [`operations.md`](operations.md)。
 
 <a id="smoke"></a>
 ### 9. 冒煙一通
@@ -232,3 +257,40 @@ scripts/agi.sh reload     # 只改名冊（userman／aliases.json）
 - 依賴有變（`pyproject.toml`／`uv.lock` 有動）→ **先重跑第 2 步**再 `restart`。
   `.venv` 與 `uv.lock` 不一致時進程會 import 失敗，log 只看得到 traceback。
 - 只改 `aliases.json`／`departments.json` → `reload` 就夠（SIGHUP 原子重載名冊，進行中的 session 不重置）。
+
+<a id="faq"></a>
+## FAQ：常見部署問題
+
+主線走完卻不對勁，先對下面條目快速定位；分流的權威在各連結的章節，這裡不重複。
+
+### 服務起不來：`out/agi.log` 沒有 `FastAGI listening`
+
+看日誌**最後一行**分流：
+
+- `--stt-provider <provider> startup probe failed: …`——批次 provider 啟動硬閘門擋下：
+  401/403＝`.env` 對應 key 無效、模型無效＝`AGI_STT_MODEL` 有誤、`network error`＝對外
+  HTTPS 443 不通。改好 `.env`（或網路）後 `scripts/agi.sh restart`。完整分流見第 8 步與
+  [`operations.md#logs`](operations.md#logs) 排障第 7 點。
+- Python `Traceback`（import 失敗）＝`.venv` 與 `uv.lock` 不一致——更新後沒重跑
+  `uv sync`。重跑（第 2 步）再 `restart`（第 10 步）。
+
+### 撥進去錄音失敗、通話直接掛線
+
+九成是 `recordings/`：目錄不存在，或被 chown 成 root（Asterisk daemon 寫不進去）。
+以第 3 步的 probe 用**實際寫入者**驗：
+
+```bash
+sudo -u asterisk touch recordings/.probe && rm -f recordings/.probe
+```
+
+失敗 → `chown asterisk:asterisk recordings && chmod 0770 recordings`，再撥一通。
+`recordings/` 是擁有權矩陣唯一的例外，**不可以**隨部署樹 `chown -R root`
+（見[「部署目錄與服務帳號」](#account)）。
+
+### `roster:` 人數不對，或 reload 一直失敗
+
+- 人數不對：`AGI_SOURCE_DIRECTORY` 沒**逐字**等於 userman 目錄名（大小寫、空格都要對）。
+  改 `.env` 後 `scripts/agi.sh restart`。
+- `reload failed`：先 `uv run scripts/check_aliases.py --source-directory '<你的 directory 名>'`
+  ——最常見是 `aliases.json` 有離職未刪的孤兒 `user_id`；修好再 `reload`（第 5 步、
+  [`operations.md#logs`](operations.md#logs) 排障第 2／3 點）。

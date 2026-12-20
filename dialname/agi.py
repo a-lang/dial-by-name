@@ -11,15 +11,16 @@ dialplan 傳入 `wav + attempt + DBN_CANDS`，這裡只回六個通道變數：
 
 失敗對應（與 docs/dialplan.md §3.9 一致）：
   Realtime 傳輸層（401／WS 中斷／frames=0／stub）→ fallback（總機）
-  無 commit 且無 partial（沉默）        → retry（DBN_TRIES 用盡由 dialplan 掛線）
-  未預期例外                          → fallback（dialplan 轉總機）
+  批次 STT 故障（SttAuthError／SttError／OSError）→ fallback（總機）
+  空逐字稿／無 commit 且無 partial（沉默）      → retry（DBN_TRIES 用盡由 dialplan 掛線）
+  未預期例外                                  → fallback（dialplan 轉總機）
 
-`handle_turn` 是**離線工具入口**（jev_probe／calls.py／測試），不拆不改，保留批次
-STT 的 401→hangup 語意；生產路徑是兩相協議（`handle_start` → 收音 → `handle_result`），
+`handle_turn` 是**離線工具與批次 STT 的決策入口**（jev_probe／calls.py／測試）；
+生產路徑是兩相協議（`handle_start` → 收音 → `handle_result`），
 `handle_result` 拿到 transcript 後仍走它，search／候選 carry／decide 只有一份實作。
 Realtime 的傳輸層失敗（401、WS 中斷、沉默）在 `handle_result` 就先分流，見該函式。
 
-批次 STT（`--stt-provider elevenlabs-batch|openrouter`）：`start` 只登記 session
+批次 STT（`--stt-provider elevenlabs-batch|openrouter|gemini`）：`start` 只登記 session
 （`stream=False`，不開 WS），`result` 進門才用同一個 `handle_turn` 整檔轉錄＋決策。
 """
 
@@ -41,7 +42,6 @@ from .stt_realtime import MODEL_ID as REALTIME_MODEL_ID
 from .turns import RESULT_TIMEOUT, TurnManager
 
 CLIP_PREFIX = "sounds/zh/"
-GOODBYE_CLIP = "goodbye"
 
 log = logging.getLogger("dialname.agi")
 
@@ -228,19 +228,19 @@ def handle_turn(
                 [(c.person.pid, c.score) for c in cands[:CARRY_MAX]]))
     except SttAuthError as exc:
         stt_status = str(getattr(exc, "status_code", 401))
-        result = {"action": "hangup", "target": "", "dept": "",
-                  "speech": [GOODBYE_CLIP], "reason": "stt-auth"}
+        result = {"action": "fallback", "target": "", "dept": "",
+                  "speech": [], "reason": "stt-auth"}
     except (SttError, OSError) as exc:
         code = getattr(exc, "status_code", None)
         stt_status = str(code) if code else (
             "timeout" if _is_network_error(exc) else type(exc).__name__
         )
-        result = {"action": "retry", "target": "", "dept": "",
+        result = {"action": "fallback", "target": "", "dept": "",
                   "speech": [], "reason": "stt-error"}
     except Exception as exc:  # noqa: BLE001 — 任何未預期錯誤都不讓來電者卡住
         if _is_network_error(exc):
             stt_status = type(exc).__name__
-            result = {"action": "retry", "target": "", "dept": "",
+            result = {"action": "fallback", "target": "", "dept": "",
                       "speech": [], "reason": "stt-error"}
         else:
             stt_status = "exception"
@@ -373,8 +373,8 @@ def handle_result(
     決策本身交給 `handle_turn`（同一份 search／carry／decide 邏輯，零複製）。
 
     批次 STT（`stt` 非 None）：收音期間沒有串流，`result` 進門才整檔轉錄；session 的
-    no-session／stub 分流照舊，成功路徑直接走 `handle_turn`，失敗語意（401→hangup、
-    SttError／OSError→retry、空→retry、未預期→fallback）由它的既有契約提供。
+    no-session／stub 分流照舊，成功路徑直接走 `handle_turn`，失敗語意（SttAuthError／
+    SttError／OSError→fallback、空→retry、未預期→fallback）與串流一致。
     """
     entered = time.monotonic()
     prev = _parse_carry(prev_pids)

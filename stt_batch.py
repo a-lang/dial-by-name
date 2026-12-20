@@ -22,8 +22,8 @@
 
 選項
 ----
-    --stt-provider NAME    elevenlabs（預設）或 openrouter
-    --stt-model SLUG       批次模型（elevenlabs: 預設 scribe_v2；openrouter: 無預設，必填）
+    --stt-provider NAME    elevenlabs（預設）、openrouter 或 gemini
+    --stt-model SLUG       批次模型（elevenlabs: 預設 scribe_v2；openrouter、gemini: 無預設，必填）
     --fake                 不呼叫 API：transcript = truth_text、cer=0.0、lang=null（零成本驗流程）
     --keyterms FILE        一行一個詞（UTF-8）
     --keyterms-from PATH   從名冊生成姓名＋部門名＋別名（去重保序；與 --keyterms 互斥）
@@ -164,10 +164,10 @@ def main(argv: list[str] | None = None) -> int:
     kt.add_argument("--keyterms-from", metavar="PATH", help="從名冊生成 keyterms（如 data/people.json）")
     ap.add_argument("--keyterms-style", choices=("sc", "tc"), default="tc",
                     help="名冊詞彙樣式：sc 轉簡體、tc 保留繁體（預設 tc，只在 --keyterms-from 時有意義）")
-    ap.add_argument("--stt-provider", choices=("elevenlabs", "openrouter"), default="elevenlabs",
-                    help="批次 STT provider（預設 elevenlabs）")
+    ap.add_argument("--stt-provider", choices=("elevenlabs", "openrouter", "gemini"),
+                    default="elevenlabs", help="批次 STT provider（預設 elevenlabs）")
     ap.add_argument("--stt-model",
-                    help="批次模型 slug（elevenlabs: 預設 scribe_v2；openrouter: 無預設、必填）")
+                    help="批次模型 slug（elevenlabs: 預設 scribe_v2；openrouter、gemini: 無預設、必填）")
     ap.add_argument("--fake", action="store_true", help="不呼叫 API：transcript = truth_text、cer=0.0、lang=null")
     ap.add_argument("--limit", type=int, help="只處理前 N 筆")
     args = ap.parse_args(argv)
@@ -181,7 +181,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.limit is not None and args.limit <= 0:
         ap.error("--limit 必須 > 0")
 
-    key_env = "OPENROUTER_API_KEY" if args.stt_provider == "openrouter" else "ELEVENLABS_API_KEY"
+    key_env = {"openrouter": "OPENROUTER_API_KEY",
+               "gemini": "GEMINI_API_KEY"}.get(args.stt_provider, "ELEVENLABS_API_KEY")
 
     if args.keyterms:
         keyterms = load_keyterms_file(Path(args.keyterms))

@@ -49,7 +49,7 @@ tail -n 5 out/agi.log   # 必須看到 roster: source='Test Directory' people=N 
 - userman 模式：`AGI_PBX_DB=1 AGI_SOURCE_DIRECTORY='<你的 directory 名>' scripts/agi.sh start`
   （`AGI_ALIASES`／`AGI_DEPARTMENTS` 可換路徑）；回滾＝拿掉 `AGI_PBX_DB` 重啟。
 - 換 STT provider／模型（正式通話）：`.env` 設 `AGI_STT_PROVIDER`＋`AGI_STT_MODEL`
-  （openrouter 必填、缺了拒絕啟動；elevenlabs-batch 可選、預設 `scribe_v2`），
+  （openrouter、gemini 必填、缺了拒絕啟動；elevenlabs-batch 可選、預設 `scribe_v2`），
   `scripts/agi.sh restart`；回滾＝拿掉那行重啟。矩陣與定案建議見 [`stt.md`](stt.md)。
   批次模式來電者在 processing 播音後多等轉錄時間；實撥場次用
   `scripts/calls.py stats` 的 `stt.provider` 行判讀延遲。
@@ -105,17 +105,48 @@ jsonl: 2026-11-26T09:59:58+08:00  /opt/dial-by-name/out/calls/20261126.jsonl
 <a id="key-failure"></a>
 ## 故障演練：STT key 失效
 
+失效點依 provider 不同，先確認 `.env` 的 `AGI_STT_PROVIDER`：
+
+- `elevenlabs-realtime`（未設＝預設）：啟動不檢查 key；清空 key 後重啟，首通走 `auth` → `fallback` → 總機。
+- 批次 provider（`elevenlabs-batch`／`openrouter`／`gemini`）：缺 key、無效 key、模型無效／不在清單、對外網路不通一律在啟動探測拒絕（服務起不來）——做啟動拒絕演練；運行期 fallback 先用有效 key／模型啟動，再停用 key／耗盡額度。
+
+### 串流（`elevenlabs-realtime`）
+
 ```bash
 cd /opt/dial-by-name
 cp -p .env /tmp/dbn.env.bak
-sed -i '/^ELEVENLABS_API_KEY=/s/=.*/=/' .env   # 清空值，不刪行
+sed -i '/^ELEVENLABS_API_KEY=/s/=.*/=/' .env
 scripts/agi.sh restart
-# 撥一通 → out/calls/YYYYMMDD.jsonl 該輪應見 "stt_status":"auth"、"decision":{"action":"fallback"} → 總機
+# 撥一通 → out/calls/YYYYMMDD.jsonl 該輪應見 "decision":{"action":"fallback"} → 總機
+#   stt_status："auth"
 mv /tmp/dbn.env.bak .env && scripts/agi.sh restart
 ```
 
-`auth`（握手 401／403 或缺 key）與 `ws`（WS 事件層錯誤）都落 `fallback` → 總機；
-分類的權威是 [`agi-protocol.md#errors`](agi-protocol.md#errors)。
+### 批次（`elevenlabs-batch`／`openrouter`／`gemini`）
+
+啟動拒絕演練（缺 key／無效 key／模型無效／網路不通在啟動即拒，服務不 bind 4573）：
+
+```bash
+cd /opt/dial-by-name
+cp -p .env /tmp/dbn.env.bak
+# 依 AGI_STT_PROVIDER 選一行改成無效值（模型同理改 AGI_STT_MODEL）
+sed -i '/^ELEVENLABS_API_KEY=/s/=.*/=invalid/' .env   # AGI_STT_PROVIDER=elevenlabs-batch
+sed -i '/^OPENROUTER_API_KEY=/s/=.*/=invalid/' .env   # AGI_STT_PROVIDER=openrouter
+sed -i '/^GEMINI_API_KEY=/s/=.*/=invalid/' .env       # AGI_STT_PROVIDER=gemini
+scripts/agi.sh restart   # 應回非零「啟動失敗」；服務停在未啟動狀態
+grep -E 'startup probe failed|network error' out/agi.log | tail -n 5
+mv /tmp/dbn.env.bak .env && scripts/agi.sh restart
+```
+
+運行期 fallback 演練：用**有效 key 與有效模型** `scripts/agi.sh restart` 啟動後，到各 provider
+主控台撤銷／停用該 key（或耗盡額度），再撥一通 → `decision.action:"fallback"` → 總機；
+`stt_status` 依上游回應為 HTTP 狀態碼字串（如 `"401"`／`"403"`／`"429"`）或例外名，
+`reason` 為 `stt-auth`／`stt-error`。演練完恢復／換回有效 key 後 `scripts/agi.sh restart`。
+
+串流：`auth`（握手 401／403 或缺 key）與 `ws`（WS 事件層錯誤）都落 `fallback` → 總機；
+批次：啟動缺 key／無效 key／模型無效／網路不通一律啟動探測 fail-fast（見
+[`stt.md`](stt.md) 與下方排障第 7 點），運行期 `SttAuthError`（401／403）與 `SttError`／網路
+失敗同樣落 `fallback` → 總機。分類的權威是 [`agi-protocol.md#errors`](agi-protocol.md#errors)。
 
 <a id="systemd"></a>
 ## 選用：systemd（開機自啟）
@@ -155,7 +186,8 @@ sudo journalctl -u dial-by-name-agi --no-pager | grep "roster: source" | tail -1
 
 注意事項：
 
-- `EnvironmentFile` 只為 `ELEVENLABS_API_KEY`（`.env` 權限 600、owner root）；
+- `EnvironmentFile` 提供所選 provider 的 API key（`ELEVENLABS_API_KEY`／`OPENROUTER_API_KEY`／
+  `GEMINI_API_KEY`）與 `DBN_MYSQL_*`（`.env` 權限 600、owner root）；
   名冊模式由 `ExecStart` 的 flag 決定，`AGI_*` 環境變數是 wrapper 專用。
 - `ExecReload` SIGHUP＝只換名冊；**改程式碼仍需 restart**（新進程）。
 - `Restart=on-failure` 是對無聲死亡的防護，但**不能取代健康判定**——systemd 模式的權威是
@@ -188,3 +220,15 @@ sudo journalctl -u dial-by-name-agi --no-pager | grep "roster: source" | tail -1
    （[`deploy.md#update`](deploy.md#update)）。
 6. **要整套驗收**：20 通劇本照 [`calls.md`](calls.md) 撥與判；`eval.py --calls`
    吃 JSONL＋`truth.csv` 算指標，見 [`evaluation.md#call-tests`](evaluation.md#call-tests)。
+7. **服務啟動即退出（批次 provider）**：先
+   `grep -E 'startup probe failed|network error' out/agi.log | tail -n 5` 判讀。
+   探測前的退出訊息：缺 key＝`--stt-provider <provider> requires <KEY>`（`elevenlabs-batch`→
+   `ELEVENLABS_API_KEY`、`openrouter`→`OPENROUTER_API_KEY`、`gemini`→`GEMINI_API_KEY`）；
+   缺 model＝`--stt-provider <provider> has no default model: set AGI_STT_MODEL`
+   （`openrouter`／`gemini`；`elevenlabs-batch` 有預設 `scribe_v2`）。探測失敗外層為
+   `--stt-provider <provider> startup probe failed:`，內層分流——401/403＝對應 key 無效、
+   模型無效＝`AGI_STT_MODEL` 有誤（`gemini` 404；`openrouter` 模型不在清單；
+   `elevenlabs-batch` 轉錄請求被拒）、`network error`＝對外 HTTPS 443 不通、其他 HTTP 碼＝
+   上游異常；修正 `.env` 或網路後 `scripts/agi.sh restart`。探測在名冊載入之前，失敗時
+   `out/agi.log` 不會有 `roster:` 行；探測通過才 bind 4573。`elevenlabs-realtime` 不做
+   啟動探測，其 key 問題在運行期走 `auth` → `fallback` → 總機。
