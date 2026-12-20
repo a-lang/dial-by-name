@@ -227,8 +227,8 @@ sudo journalctl -u dial-by-name-agi --no-pager | grep "roster: source" | tail -1
    缺 model＝`--stt-provider <provider> has no default model: set AGI_STT_MODEL`
    （`openrouter`／`gemini`；`elevenlabs-batch` 有預設 `scribe_v2`）。探測失敗外層為
    `--stt-provider <provider> startup probe failed:`，內層分流——401/403＝對應 key 無效、
-   模型無效／不在清單＝`AGI_STT_MODEL` 無效或不在清單（`gemini` 404；`openrouter`／
-   `elevenlabs-batch` 模型不在清單）、`network error`＝對外 HTTPS 443 不通、其他 HTTP 碼＝
+   模型無效＝`AGI_STT_MODEL` 有誤（`gemini` 404；`openrouter` 模型不在清單；
+   `elevenlabs-batch` 轉錄請求被拒）、`network error`＝對外 HTTPS 443 不通、其他 HTTP 碼＝
    上游異常；修正 `.env` 或網路後 `scripts/agi.sh restart`。探測在名冊載入之前，失敗時
    `out/agi.log` 不會有 `roster:` 行；探測通過才 bind 4573。`elevenlabs-realtime` 不做
    啟動探測，其 key 問題在運行期走 `auth` → `fallback` → 總機。

@@ -6,7 +6,8 @@
 
 另含全部批次 provider 共用的啟動探測 kernel：`probe_json`（單次 GET＋JSON 解析＋
 網路錯誤→`SttError`）、`probe_status_error`（狀態分流＋訊息模板）、
-`verify_model_in_list`（模型清單包含檢查，抽取函式由 adapter 傳入）。
+`verify_model_in_list`（模型清單包含檢查，抽取函式由 adapter 傳入；ElevenLabs
+已不用清單端點，改由 `verify_model` 直接送一次轉錄探測）。
 
 金鑰只從建構子參數或 `ELEVENLABS_API_KEY` 讀，不落地到任何檔案。
 `httpx` 只在真的要打 API 時才 import（建構子注入 http 的路徑不需要它）。
@@ -20,15 +21,16 @@
 
 from __future__ import annotations
 
+import io
 import os
 import sys
+import wave
 from dataclasses import dataclass, field
 from pathlib import Path
 
 API_URL = "https://api.elevenlabs.io/v1/speech-to-text"
-MODELS_URL = "https://api.elevenlabs.io/v1/models"
 DEFAULT_MODEL = "scribe_v2"
-PROBE_LABEL = "elevenlabs model probe"
+PROBE_LABEL = "elevenlabs transcription probe"
 
 
 class SttError(RuntimeError):
@@ -189,30 +191,79 @@ class SttClient:
         )
 
 
-def _elevenlabs_model_ids(body) -> list[str]:
-    models = body if isinstance(body, list) else (body or {}).get("models", [])
-    return [m.get("model_id") for m in models if isinstance(m, dict)]
+def _silent_probe_wav(*, duration_ms: int = 200, sample_rate: int = 8000) -> bytes:
+    """8kHz／16-bit／mono 靜音 WAV：`POST /v1/speech-to-text` 要求音檔至少 100ms。"""
+    frames = sample_rate * duration_ms // 1000
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sample_rate)
+        w.writeframes(b"\x00\x00" * frames)
+    return buf.getvalue()
 
 
 def verify_model(model: str | None = DEFAULT_MODEL, api_key: str | None = None, *,
                  timeout: float = 10.0, http=None) -> None:
-    """啟動探測：`GET /v1/models`（`xi-api-key`）同時驗 key 與模型在清單。"""
+    """啟動探測：送 200ms 靜音 WAV 到 `POST /v1/speech-to-text`（`xi-api-key`）驗 key 與模型。
+
+    ElevenLabs 沒有列出 STT 模型的端點（`GET /v1/models` 只回 TTS 模型），所以用
+    一次真實轉錄請求探測；單次、不重試。
+
+    失敗分流（全部拋 `SttError` 子類，訊息可區分原因）：
+      200        → 通過
+      401/403    → key 無效（ELEVENLABS_API_KEY）
+      4xx 且 body 提及 model／model_id → 模型無效（AGI_STT_MODEL）
+      連線失敗   → 網路／對外 HTTPS 問題
+      其他非 200 → HTTP 異常（附 body 前段）
+    `http=` 注入時不 import httpx（與建構子同款的 lazy import）。
+    """
     model = (model or DEFAULT_MODEL).strip() or DEFAULT_MODEL
     api_key = api_key or os.environ.get("ELEVENLABS_API_KEY")
-    status, detail, body = probe_json(
-        MODELS_URL,
-        headers={"xi-api-key": api_key or ""},
-        timeout=timeout,
-        http=http,
-        label=PROBE_LABEL,
-    )
-    if status != 200:
+    files = {"file": ("probe.wav", _silent_probe_wav(), "audio/wav")}
+    data = {"model_id": model}
+
+    client = None
+    if http is None:
+        import httpx                      # 只有真要打 API 才 import
+        client = httpx.Client(timeout=timeout)
+        http = client
+    try:
+        try:
+            r = http.post(
+                API_URL,
+                headers={"xi-api-key": api_key or ""},
+                files=files,
+                data=data,
+            )
+        except Exception as exc:  # noqa: BLE001 — 單次探測的傳輸層錯誤都歸網路問題
+            raise SttError(
+                f"{PROBE_LABEL} network error: could not reach {API_URL} ({exc})."
+                " Check outbound HTTPS connectivity (port 443)."
+            ) from exc
+        status = int(getattr(r, "status_code", 0))
+        if status == 200:
+            return None
+        body = (getattr(r, "text", "") or "").strip()[:300]
+        detail = f"HTTP {status}" + (f"; body excerpt: {body}" if body else "")
+        if status in (401, 403):
+            raise probe_status_error(
+                status, detail, label=PROBE_LABEL, key_env="ELEVENLABS_API_KEY",
+                model=model, suggested_model=DEFAULT_MODEL,
+            )
+        if 400 <= status < 500 and "model" in body.lower():
+            raise SttError(
+                f"{PROBE_LABEL} failed: model {model!r} rejected ({detail})."
+                f" Check AGI_STT_MODEL in .env (e.g. {DEFAULT_MODEL}).",
+                status_code=status,
+            )
         raise probe_status_error(
             status, detail, label=PROBE_LABEL, key_env="ELEVENLABS_API_KEY",
             model=model, suggested_model=DEFAULT_MODEL,
         )
-    verify_model_in_list(body, model, extract=_elevenlabs_model_ids,
-                         label=PROBE_LABEL, suggested_model=DEFAULT_MODEL)
+    finally:
+        if client is not None:
+            client.close()
 
 
 def make_stt_client(provider: str, *, model: str | None = None,

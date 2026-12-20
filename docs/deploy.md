@@ -158,8 +158,8 @@ chmod 600 .env
   `AGI_STT_MODEL=gemini-transcribe-1`＋`GEMINI_API_KEY`。啟動時另以啟動探測驗模型／
   key／網路，任何失敗拒絕啟動（見第 8 步）。
 - `ELEVENLABS_API_KEY` 於 `AGI_STT_PROVIDER=elevenlabs-batch` 時必填（缺了拒絕啟動；
-  `AGI_STT_MODEL` 可省略＝`scribe_v2`）；啟動時另走 `GET /v1/models` 啟動探測驗
-  key 與模型清單，任何失敗拒絕啟動（見第 8 步）。`elevenlabs-realtime` 不做啟動探測。
+  `AGI_STT_MODEL` 可省略＝`scribe_v2`）；啟動時另以一次 200ms 靜音 WAV 轉錄請求做啟動
+  探測，驗 key 與模型，任何失敗拒絕啟動（見第 8 步）。`elevenlabs-realtime` 不做啟動探測。
 
 <a id="aliases"></a>
 ### 5. `data/aliases.json`（userman 名冊的別名 sidecar）
@@ -222,8 +222,9 @@ tail -n 5 out/agi.log
 
 金絲雀必須看到 `roster: source='…' people=N aliases=M departments=D`，且 `people=N` 對上名冊真實人數。
 批次 provider（`elevenlabs-batch`／`openrouter`／`gemini`）啟動時會先做啟動探測：
-`elevenlabs-batch` 打 `GET https://api.elevenlabs.io/v1/models`（`xi-api-key`）驗 key＋
-模型在清單（預設 `scribe_v2`）；`openrouter` 先打 `GET https://openrouter.ai/api/v1/key`
+`elevenlabs-batch` 打 `POST https://api.elevenlabs.io/v1/speech-to-text`（`xi-api-key`、
+200ms 靜音 WAV、`model_id`）直接驗 key＋模型——ElevenLabs 的 `GET /v1/models` 只回
+TTS 模型、不含 scribe，STT 沒有清單端點；`openrouter` 先打 `GET https://openrouter.ai/api/v1/key`
 （Bearer）驗 key，再免 key 打 `GET https://openrouter.ai/api/v1/audio/transcriptions/models`
 驗模型在清單；`gemini` 打免費 metadata
 `GET https://generativelanguage.googleapis.com/v1beta/models/{model}`（`x-goog-api-key`）。

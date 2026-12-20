@@ -30,6 +30,22 @@
   `SECURITY.md`、`docs/calls.md`、`docs/evaluation.md` 與測試；`core.py`／`decision.py`
   零改動。
 
+### Fixed
+
+- **`elevenlabs-batch` 啟動探測改打真實轉錄端點（修真環境必失敗）**：原探測
+  `GET /v1/models` 並檢查 `scribe_v2` 在清單——實測該端點只回 TTS 模型、不含任何
+  scribe 系列，STT 沒有清單端點，探測在真環境必失敗（部署端實際撞到 `model
+  'scribe_v2' not found`；測試綠是 mock 清單捏造了 scribe）。改為
+  `POST /v1/speech-to-text`（200ms 靜音 WAV、`model_id` 帶設定值）一次真實轉錄：
+  200 通過、401/403＝key、4xx 提及 model＝`AGI_STT_MODEL`、其他非 200／網路照舊分流。
+  key 只需 Speech to Text 權限（為舊探測在 dashboard 加開的 Models: Read 可收掉）。
+  共用 kernel（`probe_json`／`probe_status_error`／`verify_model_in_list`）與
+  `openrouter`／`gemini` 探測不變；`verify_model` 簽名不變；`SttClient.transcribe()`、
+  `elevenlabs-realtime`、`core.py`／`decision.py` 零改動。測試 mock 改為反映真實 API
+  形狀（不再捏造含 scribe 的清單），斷言 POST multipart 與 WAV 規格。指標不受影響
+  （決策與門檻未動）。同步 `docs/stt.md` §3、`docs/deploy.md` §4／§8、
+  `docs/operations.md` 排障第 7 點。
+
 ## 2026-12-19
 
 ### Added
