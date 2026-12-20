@@ -154,7 +154,7 @@
 - **#19–20（manual）**：沒有逐字稿，`eval.py --calls` 本來就跳過（只挑有 `stt.text` 的輪次）。
 
 另外 **401／403** 是操作測試，不屬於這 14 筆，也不屬於劇本通數（§5）；演練依 provider 分流
-（串流清空 key、批次改無效 key、`gemini` 壞 key／模型在啟動探測即拒），見
+（串流清空 key 走運行期 auth、批次壞 key／模型／網路在啟動探測即拒），見
 [`operations.md#key-failure`](operations.md#key-failure)。
 
 ## 5. 未涵蓋清單
@@ -164,7 +164,7 @@
 
 | 項目 | 為什麼 20 通沒覆蓋 |
 |---|---|
-| 401／403 | 運行期 key 失效走 `fallback` → 總機（[`agi-protocol.md#errors`](agi-protocol.md#errors)）；20 通都在 key 正常下撥。操作測試依 provider 分流（串流清空 key、批次改無效 key、`gemini` 啟動探測即拒），見 [`operations.md#key-failure`](operations.md#key-failure)。 |
+| 401／403 | 運行期 key 失效走 `fallback` → 總機（[`agi-protocol.md#errors`](agi-protocol.md#errors)）；20 通都在 key 正常下撥。操作測試依 provider 分流（串流清空 key 走運行期 auth、批次壞 key／模型／網路在啟動探測即拒），見 [`operations.md#key-failure`](operations.md#key-failure)。 |
 | `Dial` 失敗 | 分機不存在／忙線 → 轉總機。對 queue 目的地**不會觸發**（queue 立刻應答，`DIALSTATUS=ANSWER`），必須實撥才知道。 |
 | `RECORD_STATUS=ERROR` | 錄音本身失敗，吃掉同一份 `DBN_TRIES` 預算；20 通假設錄音成功。dialplan 的 `ERROR` 直接 `Goto(retry)`，不會跑 `result`，所以那一輪沒有 JSONL；先看 Asterisk 的 `RECORD_STATUS` 與 `recordings/` 權限。 |
 | 英文 alias | 名冊有 `David Wang`／`Amy Chen`／`Kevin` 等英文 alias；20 通只驗中文 alias（阿明／小美／筱美）與中文姓名；#14 小米是未登記小名的 `low-confidence-single` 下限案例。英文 STT 拼法與大小寫未驗。 |

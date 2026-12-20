@@ -372,6 +372,8 @@ def test_batch_provider_builds_one_shared_client(monkeypatch, tmp_path,
         return FakeBatch()
 
     monkeypatch.setattr(agi_server, "make_stt_client", factory)
+    monkeypatch.setattr(agi_server, "verify_elevenlabs_model", lambda model: None)
+    monkeypatch.setattr(agi_server, "verify_openrouter_model", lambda model: None)
     _stop_before_listen(monkeypatch)
 
     with pytest.raises(ReachedServer):

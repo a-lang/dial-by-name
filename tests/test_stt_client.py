@@ -17,7 +17,14 @@ import sys
 import httpx
 import pytest
 
-from dialname.stt_client import SttAuthError, SttClient, SttError, SttRequestError, Transcript
+from dialname.stt_client import (
+    SttAuthError,
+    SttClient,
+    SttError,
+    SttRequestError,
+    Transcript,
+    verify_model,
+)
 
 
 class FakeResp:
@@ -170,3 +177,90 @@ def test_httpx_not_imported_when_http_injected():
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "False"
+
+
+# --------------------------------------------------------------------------- #
+# verify_model：啟動探測（GET /v1/models，xi-api-key，key＋模型清單）
+# --------------------------------------------------------------------------- #
+def test_verify_model_200_uses_models_get_and_default_model():
+    seen = {}
+
+    def handler(request):
+        seen["method"] = request.method
+        seen["url"] = str(request.url)
+        seen["api_key"] = request.headers.get("xi-api-key")
+        seen["has_authorization"] = "authorization" in request.headers
+        return httpx.Response(200, json=[
+            {"model_id": "scribe_v2"},
+            {"model_id": "eleven_multilingual_v2"},
+        ])
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    assert verify_model(api_key="k", http=http) is None
+
+    assert seen == {
+        "method": "GET",
+        "url": "https://api.elevenlabs.io/v1/models",
+        "api_key": "k",
+        "has_authorization": False,
+    }
+
+
+def test_verify_model_uses_env_key_when_api_key_not_passed(monkeypatch):
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "env-key")
+    seen = {}
+
+    def handler(request):
+        seen["api_key"] = request.headers.get("xi-api-key")
+        return httpx.Response(200, json=[{"model_id": "scribe_v2"}])
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    verify_model(http=http)
+    assert seen["api_key"] == "env-key"
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_verify_model_auth_errors_name_the_key(status):
+    def handler(request):
+        return httpx.Response(status, text='{"detail":"invalid api key"}')
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(SttAuthError) as exc:
+        verify_model(api_key="bad", http=http)
+
+    assert exc.value.status_code == status
+    msg = str(exc.value)
+    assert "ELEVENLABS_API_KEY" in msg
+    assert ".env" in msg
+    assert "do not retry" in msg
+
+
+def test_verify_model_not_in_list_is_invalid_model():
+    def handler(request):
+        return httpx.Response(200, json=[{"model_id": "eleven_multilingual_v2"}])
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(SttError) as exc:
+        verify_model("missing_model", api_key="k", http=http)
+
+    assert not isinstance(exc.value, SttAuthError)
+    msg = str(exc.value)
+    assert "missing_model" in msg
+    assert "AGI_STT_MODEL" in msg
+    assert ".env" in msg
+    assert "scribe_v2" in msg
+
+
+def test_verify_model_connection_error_is_network_problem():
+    def handler(request):
+        raise httpx.ConnectError("connection refused")
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(SttError) as exc:
+        verify_model(api_key="k", http=http)
+
+    assert not isinstance(exc.value, SttAuthError)
+    msg = str(exc.value)
+    assert "network error" in msg
+    assert "connectivity" in msg
+    assert "https://api.elevenlabs.io" in msg

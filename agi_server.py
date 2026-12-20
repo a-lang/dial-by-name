@@ -191,11 +191,35 @@ def make_server(host: str, port: int, state: State) -> ThreadedServer:
     return server
 
 
+def verify_elevenlabs_model(model: str | None) -> None:
+    """elevenlabs-batch 啟動探測（延遲 import 維持 adapter 的 lazy 紀律；測試可注入假探測）。"""
+    from dialname.stt_client import verify_model
+
+    verify_model(model=model, api_key=os.environ.get("ELEVENLABS_API_KEY"))
+
+
+def verify_openrouter_model(model: str) -> None:
+    """openrouter 啟動探測（延遲 import 維持 adapter 的 lazy 紀律；測試可注入假探測）。"""
+    from dialname.stt_openrouter import verify_model
+
+    verify_model(model=model, api_key=os.environ.get("OPENROUTER_API_KEY"))
+
+
 def verify_gemini_model(model: str) -> None:
     """gemini 啟動探測（延遲 import 維持 adapter 的 lazy 紀律；測試可注入假探測）。"""
     from dialname.stt_gemini import verify_model
 
     verify_model(model=model, api_key=os.environ.get("GEMINI_API_KEY"))
+
+
+def startup_probe(provider: str, model: str | None) -> None:
+    """`{provider: verify_fn}` 批次啟動探測 dispatch；呼叫時查 module global，測試可注入。"""
+    probes = {
+        "elevenlabs-batch": verify_elevenlabs_model,
+        "openrouter": verify_openrouter_model,
+        "gemini": verify_gemini_model,
+    }
+    probes[provider](model)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -249,12 +273,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.stt_provider == "gemini" and not (args.stt_model or "").strip():
         raise SystemExit("--stt-provider gemini has no default model: set AGI_STT_MODEL"
                          " in .env (e.g. gemini-transcribe-1)")
-    # gemini 啟動硬閘門：免費 metadata 探測模型／key／網路，任何失敗拒絕啟動（不 bind）。
-    if args.stt_provider == "gemini":
+    # 批次 provider 啟動硬閘門：探測 key／模型／網路，任何失敗拒絕啟動（不 bind）。
+    # elevenlabs-realtime 不做啟動探測（runtime auth 語意是 operations.md key 演練的前提）。
+    if batch:
         try:
-            verify_gemini_model(args.stt_model)
+            startup_probe(args.stt_provider, args.stt_model)
         except Exception as exc:  # noqa: BLE001 — 探測任何失敗都不得讓壞配置上線
-            raise SystemExit(f"--stt-provider gemini startup probe failed: {exc}") from exc
+            raise SystemExit(
+                f"--stt-provider {args.stt_provider} startup probe failed: {exc}"
+            ) from exc
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     host, _, port = args.listen.rpartition(":")

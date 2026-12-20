@@ -20,7 +20,7 @@
 | 2 | `git`＋`uv` | `git --version && uv --version`。缺 `uv`：`curl -LsSf https://astral.sh/uv/install.sh \| sh`（裝完重開 shell） |
 | 3 | 服務帳號 | **`root`**（部署樹管理與 AGI 服務同帳號）；`recordings/` 例外維持 asterisk 可寫，見下節矩陣 |
 | 4 | 操作帳號＝`root` | 部署全程以 root 直接操作；`fwconsole` 本來就只有 root 能跑 |
-| 5 | 對外 443（`elevenlabs-realtime` 走 WSS 到 `api.elevenlabs.io`；批次 provider 只走 HTTPS：`elevenlabs-batch` 到 `api.elevenlabs.io`、`openrouter` 到 `openrouter.ai`、`gemini` 到 `generativelanguage.googleapis.com`） | 唯一外部依賴；連不出去＝每通 `fallback` → **總機**（不是掛線）；`gemini` 啟動探測失敗則拒絕啟動，期間來電經 dialplan `AGISTATUS` 安全網送總機 |
+| 5 | 對外 443（`elevenlabs-realtime` 走 WSS 到 `api.elevenlabs.io`；批次 provider 只走 HTTPS：`elevenlabs-batch` 到 `api.elevenlabs.io`、`openrouter` 到 `openrouter.ai`、`gemini` 到 `generativelanguage.googleapis.com`） | 唯一外部依賴；連不出去＝每通 `fallback` → **總機**（不是掛線）；批次 provider 啟動探測失敗則拒絕啟動，期間來電經 dialplan `AGISTATUS` 安全網送總機 |
 | 6 | 本機 `127.0.0.1:4573` | Asterisk→AGI 走 loopback、僅本機；不必開防火牆，也不要對外 listen |
 | 7 | DB 唯讀存取 | `/etc/freepbx.conf` 可讀（root 恆可讀），或 `.env` 補齊 `DBN_MYSQL_*` 四鍵；兩邊都不成＝拒絕啟動 |
 | 8 | FreePBX 設定面 | `DBN_OPERATOR` 的落點（總機分機／ring group）、Inbound Route／Custom Destination；貼法見 [`dialplan.md#snippet`](dialplan.md#snippet) |
@@ -151,11 +151,15 @@ chmod 600 .env
   四 provider 矩陣、定案模型建議、切換與回滾語法見 [`stt.md`](stt.md)。
 - `OPENROUTER_API_KEY` 僅 `AGI_STT_PROVIDER=openrouter` 時必填（缺了拒絕啟動）；
   同 provider 的 `AGI_STT_MODEL` 也必填（openrouter 無預設模型，缺了拒絕啟動）。
+  啟動時另走啟動探測（`/api/v1/key` 驗 key＋模型清單驗模型），任何失敗拒絕啟動。
 - `GEMINI_API_KEY` 僅 `AGI_STT_PROVIDER=gemini` 時必填（缺了拒絕啟動）；
   同 provider 的 `AGI_STT_MODEL` 也必填（gemini 無預設模型，缺了拒絕啟動；建議
   `gemini-transcribe-1`）。切成 Gemini：`AGI_STT_PROVIDER=gemini`＋
-  `AGI_STT_MODEL=gemini-transcribe-1`＋`GEMINI_API_KEY`。啟動時另以免費 metadata
-  端點驗模型／key／網路，任何失敗拒絕啟動（見第 8 步）。
+  `AGI_STT_MODEL=gemini-transcribe-1`＋`GEMINI_API_KEY`。啟動時另以啟動探測驗模型／
+  key／網路，任何失敗拒絕啟動（見第 8 步）。
+- `ELEVENLABS_API_KEY` 於 `AGI_STT_PROVIDER=elevenlabs-batch` 時必填（缺了拒絕啟動；
+  `AGI_STT_MODEL` 可省略＝`scribe_v2`）；啟動時另走 `GET /v1/models` 啟動探測驗
+  key 與模型清單，任何失敗拒絕啟動（見第 8 步）。`elevenlabs-realtime` 不做啟動探測。
 
 <a id="aliases"></a>
 ### 5. `data/aliases.json`（userman 名冊的別名 sidecar）
@@ -217,14 +221,20 @@ tail -n 5 out/agi.log
 ```
 
 金絲雀必須看到 `roster: source='…' people=N aliases=M departments=D`，且 `people=N` 對上名冊真實人數。
-`AGI_STT_PROVIDER=gemini` 時，啟動會先打免費 metadata 端點
-`GET https://generativelanguage.googleapis.com/v1beta/models/{model}`：模型無效（404）、
-`GEMINI_API_KEY` 無效（401/403）、對外網路不通（連線失敗）都**拒絕啟動**——`agi.log`
-印出具體原因（404／401/403 指向 `.env`，連線失敗指向對外 HTTPS 443），server 不 bind 4573；
-探測通過才出現 `FastAGI listening`。**探測在名冊載入之前**：探測失敗時 `out/agi.log` 不會有
-`roster:` 行，日誌最後是 `--stt-provider gemini startup probe failed: …`，別誤判成名冊問題。
-運行期故障照舊 fallback→總機。啟停細節、`status` 判定與人員異動見
-[`operations.md`](operations.md)。
+批次 provider（`elevenlabs-batch`／`openrouter`／`gemini`）啟動時會先做啟動探測：
+`elevenlabs-batch` 打 `GET https://api.elevenlabs.io/v1/models`（`xi-api-key`）驗 key＋
+模型在清單（預設 `scribe_v2`）；`openrouter` 先打 `GET https://openrouter.ai/api/v1/key`
+（Bearer）驗 key，再免 key 打 `GET https://openrouter.ai/api/v1/audio/transcriptions/models`
+驗模型在清單；`gemini` 打免費 metadata
+`GET https://generativelanguage.googleapis.com/v1beta/models/{model}`（`x-goog-api-key`）。
+任何失敗（key 無效 401/403、模型無效／不在清單、對外網路不通、其他非 200）都**拒絕啟動**
+——`agi.log` 印出具體原因（401/403／模型問題指向 `.env` 的對應 key 或 `AGI_STT_MODEL`，
+連線失敗指向對外 HTTPS 443），server 不 bind 4573；探測通過才出現 `FastAGI listening`。
+**探測在名冊載入之前**：探測失敗時 `out/agi.log` 不會有 `roster:` 行，日誌最後是
+`--stt-provider <provider> startup probe failed: …`，別誤判成名冊問題。
+`elevenlabs-realtime` 不做啟動探測，維持運行期 `auth` → `fallback` → 總機語意
+（故障演練見 [`operations.md`](operations.md)）。運行期故障照舊 fallback→總機。啟停細節、
+`status` 判定與人員異動見 [`operations.md`](operations.md)。
 
 <a id="smoke"></a>
 ### 9. 冒煙一通

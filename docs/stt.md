@@ -128,14 +128,27 @@ AGI_STT_PROVIDER=elevenlabs-realtime
 
 - 金鑰 fail-fast：`elevenlabs-batch` 檢查 `ELEVENLABS_API_KEY`、`openrouter` 檢查
   `OPENROUTER_API_KEY`、`gemini` 檢查 `GEMINI_API_KEY`（缺了拒絕啟動）；只檢查所選
-  provider 對應的 key。`elevenlabs-realtime` 啟動不檢查 key，缺 key 或 401／403 在
-  運行期走 `auth` → `fallback` → 總機（見 [`agi-protocol.md#errors`](agi-protocol.md#errors)）。
-- `gemini` **啟動模型探測（硬閘門）**：啟動時打免費 metadata 端點
-  `GET /v1beta/models/{model}`（header `x-goog-api-key`，免音檔）——200 才放行；
-  404（模型無效）、401/403（key 無效）、連線失敗（網路）、其他非 200 全部拒絕啟動，
-  訊息分流具體原因：404／401/403 指向 `.env`（`AGI_STT_MODEL`／`GEMINI_API_KEY`）、
-  連線失敗指向對外 HTTPS 443、其他非 200 報上游異常；探測通過才 bind socket。
-  運行期 fallback→總機不變。
+  provider 對應的 key。
+- **批次 provider 一律啟動探測（硬閘門）**：`elevenlabs-batch`／`openrouter`／`gemini`
+  在 bind socket 前驗 key、模型與對外網路，任何失敗拒絕啟動，訊息分流具體原因：
+  - `elevenlabs-batch`：`GET https://api.elevenlabs.io/v1/models`（header `xi-api-key`）
+    同時驗 key 與模型在清單（預設 `scribe_v2`）。
+  - `openrouter`：`GET https://openrouter.ai/api/v1/key`（Bearer `OPENROUTER_API_KEY`）驗
+    key；再免 key 打 `GET https://openrouter.ai/api/v1/audio/transcriptions/models` 驗
+    模型在清單（建議值 `microsoft/mai-transcribe-2.5`）。
+  - `gemini`：免費 metadata `GET /v1beta/models/{model}`（header `x-goog-api-key`，免音檔）
+    單一資源查詢，404 即模型無效（建議值 `gemini-transcribe-1`）。
+  - 共通訊息：401/403 → `SttAuthError` 提對應 key 變數、`.env` 與「不要重試」；模型
+    無效／不在清單 → 提 `AGI_STT_MODEL`、`.env` 與建議值；其他非 200 → 附 body 前段
+    報上游異常；連線失敗 → 指向對外 HTTPS 443。探測通過才 bind socket；運行期
+    fallback→總機不變。共用邏輯在 `dialname/stt_client.py` 的 kernel（`probe_json`／
+    `probe_status_error`／`verify_model_in_list`），三個 adapter 只留端點／header／
+    清單抽取的薄參數。
+- `elevenlabs-realtime` **不做啟動探測**：啟動不檢查 key，缺 key 或 401／403 在運行期
+  走 `auth` → `fallback` → 總機（見 [`agi-protocol.md#errors`](agi-protocol.md#errors)）。
+  理由：其 runtime auth 語意是 [`operations.md#key-failure`](operations.md#key-failure)
+  key 演練的前提（清空 key 重啟後首通驗證運行期 fallback）；若加上啟動閘門，該演練會
+  在啟動即被拒，無從驗證運行期路徑。
 - `openrouter`／`gemini` **沒有預設模型**：`AGI_STT_MODEL` 缺了同樣拒絕啟動——
   OpenRouter 聚合器的模型矩陣會變（首個預設 `cohere/transcribe-2` 已被實撥淘汰），
   Gemini Transcribe 2026-12 才改版一次，把模型寫死在 code 等於賭它不再改版；

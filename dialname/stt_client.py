@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""ElevenLabs Scribe v2 的薄 adapter：wav → 逐字稿。
+"""ElevenLabs Scribe v2 的薄 adapter：wav → 逐字稿＋啟動探測。
 
 只做兩件事：multipart 上傳、把回應收斂成 `Transcript(text, language, words, raw)`。
 不碰正規化（那是 `core.normalize` 的工作）、不碰評分。
+
+另含全部批次 provider 共用的啟動探測 kernel：`probe_json`（單次 GET＋JSON 解析＋
+網路錯誤→`SttError`）、`probe_status_error`（狀態分流＋訊息模板）、
+`verify_model_in_list`（模型清單包含檢查，抽取函式由 adapter 傳入）。
 
 金鑰只從建構子參數或 `ELEVENLABS_API_KEY` 讀，不落地到任何檔案。
 `httpx` 只在真的要打 API 時才 import（建構子注入 http 的路徑不需要它）。
@@ -22,7 +26,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 API_URL = "https://api.elevenlabs.io/v1/speech-to-text"
+MODELS_URL = "https://api.elevenlabs.io/v1/models"
 DEFAULT_MODEL = "scribe_v2"
+PROBE_LABEL = "elevenlabs model probe"
 
 
 class SttError(RuntimeError):
@@ -47,6 +53,75 @@ class Transcript:
     language: str | None = None
     words: list = field(default_factory=list)
     raw: dict = field(default_factory=dict)
+
+
+# --------------------------------------------------------------------------- #
+# 啟動探測共用 kernel：所有批次 provider 的 verify_model 都走這裡
+# --------------------------------------------------------------------------- #
+def probe_json(url: str, *, headers: dict[str, str] | None = None,
+               timeout: float = 10.0, http=None, label: str = "model probe",
+               parse: bool = True) -> tuple[int, str, object | None]:
+    """單次 GET：網路失敗→`SttError`；200→解析 JSON；其他→`(status, detail, None)`。
+
+    `detail` 為 `HTTP <status>; body excerpt: <前 300 字>`，供狀態分流模板使用。
+    `parse=False` 用於只驗狀態的單一資源端點（如 gemini metadata）；`http=` 注入時
+    不 import httpx，自建的 client 一律 close。
+    """
+    client = None
+    if http is None:
+        import httpx                      # 只有真要打 API 才 import
+        client = httpx.Client(timeout=timeout)
+        http = client
+    try:
+        try:
+            r = http.get(url, headers=headers or {})
+        except Exception as exc:  # noqa: BLE001 — 單一 GET 的傳輸層錯誤都歸網路問題
+            raise SttError(
+                f"{label} network error: could not reach {url} ({exc})."
+                " Check outbound HTTPS connectivity (port 443)."
+            ) from exc
+        status = int(getattr(r, "status_code", 0))
+        if status == 200:
+            return status, "", (r.json() if parse else None)
+        body = (getattr(r, "text", "") or "").strip()[:300]
+        detail = f"HTTP {status}" + (f"; body excerpt: {body}" if body else "")
+        return status, detail, None
+    finally:
+        if client is not None:
+            client.close()
+
+
+def probe_status_error(status: int, detail: str, *, label: str, key_env: str,
+                       model: str, suggested_model: str,
+                       missing_model_status: int | None = None) -> SttError:
+    """非 200 探測回應→共用訊息模板：401/403 key、模型缺失、其他 HTTP 附 body 前段。"""
+    if status in (401, 403):
+        return SttAuthError(
+            f"{label} authentication failed ({detail}). Check that {key_env} in .env"
+            " is correct and has access to this model; do not retry.",
+            status_code=status,
+        )
+    if missing_model_status is not None and status == missing_model_status:
+        return SttError(
+            f"{label} failed: model {model!r} not found ({detail})."
+            f" Check AGI_STT_MODEL in .env (e.g. {suggested_model}).",
+            status_code=status,
+        )
+    return SttError(
+        f"{label} failed with unexpected response ({detail}).",
+        status_code=status,
+    )
+
+
+def verify_model_in_list(payload, model: str, *, extract, label: str,
+                         suggested_model: str) -> None:
+    """模型清單包含檢查；`extract` 由 adapter 傳入（各 provider 清單形狀不同）。"""
+    if model in extract(payload):
+        return
+    raise SttError(
+        f"{label} failed: model {model!r} not found in the model list."
+        f" Check AGI_STT_MODEL in .env (e.g. {suggested_model})."
+    )
 
 
 def _error_for_response(r) -> SttError:
@@ -112,6 +187,32 @@ class SttClient:
             words=body.get("words") or [],
             raw=body,
         )
+
+
+def _elevenlabs_model_ids(body) -> list[str]:
+    models = body if isinstance(body, list) else (body or {}).get("models", [])
+    return [m.get("model_id") for m in models if isinstance(m, dict)]
+
+
+def verify_model(model: str | None = DEFAULT_MODEL, api_key: str | None = None, *,
+                 timeout: float = 10.0, http=None) -> None:
+    """啟動探測：`GET /v1/models`（`xi-api-key`）同時驗 key 與模型在清單。"""
+    model = (model or DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    api_key = api_key or os.environ.get("ELEVENLABS_API_KEY")
+    status, detail, body = probe_json(
+        MODELS_URL,
+        headers={"xi-api-key": api_key or ""},
+        timeout=timeout,
+        http=http,
+        label=PROBE_LABEL,
+    )
+    if status != 200:
+        raise probe_status_error(
+            status, detail, label=PROBE_LABEL, key_env="ELEVENLABS_API_KEY",
+            model=model, suggested_model=DEFAULT_MODEL,
+        )
+    verify_model_in_list(body, model, extract=_elevenlabs_model_ids,
+                         label=PROBE_LABEL, suggested_model=DEFAULT_MODEL)
 
 
 def make_stt_client(provider: str, *, model: str | None = None,

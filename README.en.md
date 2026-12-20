@@ -28,7 +28,7 @@ A Chinese-language "say a name / department → extension" layer for [FreePBX](h
 |---|---|
 | FreePBX / Asterisk 22+ | Paste the dialplan into `extensions_custom.conf`; the roster comes from FreePBX userman |
 | `uv` + Python 3.11 | The deployment tree's `.venv` is created by `uv sync` |
-| Outbound 443 (`elevenlabs-realtime` uses WSS to `api.elevenlabs.io`; batch providers use HTTPS only: `elevenlabs-batch` to `api.elevenlabs.io`, `openrouter` to `openrouter.ai`, `gemini` to `generativelanguage.googleapis.com`) | The only external dependency; if it can't connect, every call goes `fallback` → operator. `gemini` also probes model/key/network at startup and refuses to start on failure; calls during that time go to the operator via the dialplan `AGISTATUS` safety net (see [`deploy.md`](docs/deploy.md#start-canary) §8) |
+| Outbound 443 (`elevenlabs-realtime` uses WSS to `api.elevenlabs.io`; batch providers use HTTPS only: `elevenlabs-batch` to `api.elevenlabs.io`, `openrouter` to `openrouter.ai`, `gemini` to `generativelanguage.googleapis.com`) | The only external dependency; if it can't connect, every call goes `fallback` → operator. Batch providers also probe model/key/network at startup and refuse to start on failure; calls during that time go to the operator via the dialplan `AGISTATUS` safety net (see [`deploy.md`](docs/deploy.md#start-canary) §8) |
 | `ELEVENLABS_API_KEY` | Only in the deployment tree's `.env`: mode 600, never committed |
 | `OPENROUTER_API_KEY` | Only when `AGI_STT_PROVIDER=openrouter`; same `.env` rules (mode 600, never committed) |
 | `GEMINI_API_KEY` | Only when `AGI_STT_PROVIDER=gemini`; same `.env` rules (mode 600, never committed) |
@@ -167,8 +167,8 @@ Four STT providers are supported:
 
 The recommended configuration is `gemini` + `gemini-transcribe-1`: it makes no
 assumptions about the caller's endpoint type and puts acoustic fidelity first; live-test results are in
-[`docs/stt.md`](docs/stt.md) (Chinese). `gemini` probes the model, key and outbound network at
-startup and refuses to start on failure; calls arriving during that time go to the operator via
+[`docs/stt.md`](docs/stt.md) (Chinese). Batch providers probe the model, key and outbound network at
+startup and refuse to start on failure; calls arriving during that time go to the operator via
 the dialplan `AGISTATUS` safety net (see [`docs/deploy.md`](docs/deploy.md#start-canary) §8).
 `elevenlabs-realtime` is fast and accurate, but it needs
 echo cancellation on the caller's endpoint — traditional handsets and outside lines don't

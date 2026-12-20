@@ -23,7 +23,7 @@ from dialname.stt_client import (
     Transcript,
     make_stt_client,
 )
-from dialname.stt_openrouter import OpenRouterSttClient
+from dialname.stt_openrouter import OpenRouterSttClient, verify_model
 
 
 class FakeResp:
@@ -208,6 +208,104 @@ def test_httpx_not_imported_when_http_injected():
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "False"
+
+
+# --------------------------------------------------------------------------- #
+# verify_model：啟動探測（GET /api/v1/key＋免 key 模型清單）
+# --------------------------------------------------------------------------- #
+def test_verify_model_200_checks_key_then_model_list():
+    seen = []
+
+    def handler(request):
+        seen.append({
+            "method": request.method,
+            "url": str(request.url),
+            "authorization": request.headers.get("authorization"),
+        })
+        if request.url.path == "/api/v1/key":
+            return httpx.Response(200, json={"data": {"label": "k"}})
+        return httpx.Response(200, json={"data": [
+            {"id": "microsoft/mai-transcribe-2.5"},
+            {"id": "other/model"},
+        ]})
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    assert verify_model("microsoft/mai-transcribe-2.5", api_key="k", http=http) is None
+
+    assert seen == [
+        {"method": "GET", "url": "https://openrouter.ai/api/v1/key",
+         "authorization": "Bearer k"},
+        {"method": "GET",
+         "url": "https://openrouter.ai/api/v1/audio/transcriptions/models",
+         "authorization": None},
+    ]
+
+
+def test_verify_model_uses_env_key_when_api_key_not_passed(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "env-key")
+    seen = {}
+
+    def handler(request):
+        if request.url.path == "/api/v1/key":
+            seen["authorization"] = request.headers.get("authorization")
+        return httpx.Response(200, json={"data": [{"id": "microsoft/mai-transcribe-2.5"}]})
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    verify_model("microsoft/mai-transcribe-2.5", http=http)
+    assert seen["authorization"] == "Bearer env-key"
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_verify_model_auth_errors_name_the_key(status):
+    calls = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(status, text='{"error":"invalid key"}')
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(SttAuthError) as exc:
+        verify_model("microsoft/mai-transcribe-2.5", api_key="bad", http=http)
+
+    assert len(calls) == 1                     # key 失敗即停，不再打模型清單
+    assert exc.value.status_code == status
+    msg = str(exc.value)
+    assert "OPENROUTER_API_KEY" in msg
+    assert ".env" in msg
+    assert "do not retry" in msg
+
+
+def test_verify_model_not_in_list_is_invalid_model():
+    def handler(request):
+        if request.url.path == "/api/v1/key":
+            return httpx.Response(200, json={})
+        return httpx.Response(200, json={"data": [{"id": "other/model"}]})
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(SttError) as exc:
+        verify_model("missing/model", api_key="k", http=http)
+
+    assert not isinstance(exc.value, SttAuthError)
+    msg = str(exc.value)
+    assert "missing/model" in msg
+    assert "AGI_STT_MODEL" in msg
+    assert ".env" in msg
+    assert "microsoft/mai-transcribe-2.5" in msg
+
+
+def test_verify_model_connection_error_is_network_problem():
+    def handler(request):
+        raise httpx.ConnectError("connection refused")
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(SttError) as exc:
+        verify_model("microsoft/mai-transcribe-2.5", api_key="k", http=http)
+
+    assert not isinstance(exc.value, SttAuthError)
+    msg = str(exc.value)
+    assert "network error" in msg
+    assert "connectivity" in msg
+    assert "https://openrouter.ai/api/v1/key" in msg
 
 
 # --------------------------------------------------------------------------- #

@@ -28,7 +28,7 @@
 |---|---|
 | FreePBX／Asterisk 22+ | dialplan 貼 `extensions_custom.conf`；名冊走 FreePBX userman |
 | `uv`＋Python 3.11 | 部署樹的 `.venv` 由 `uv sync` 產生 |
-| 對外 443（`elevenlabs-realtime` 走 WSS 到 `api.elevenlabs.io`；批次只走 HTTPS：`elevenlabs-batch` 到 `api.elevenlabs.io`、`openrouter` 到 `openrouter.ai`、`gemini` 到 `generativelanguage.googleapis.com`） | 唯一外部依賴；連不出去＝每通 `fallback` → 總機。`gemini` 啟動時另驗模型／key／網路，失敗拒絕啟動；期間來電由 dialplan `AGISTATUS` 安全網送總機（見 [`deploy.md`](docs/deploy.md#start-canary) §8） |
+| 對外 443（`elevenlabs-realtime` 走 WSS 到 `api.elevenlabs.io`；批次只走 HTTPS：`elevenlabs-batch` 到 `api.elevenlabs.io`、`openrouter` 到 `openrouter.ai`、`gemini` 到 `generativelanguage.googleapis.com`） | 唯一外部依賴；連不出去＝每通 `fallback` → 總機。批次 provider 啟動時另驗模型／key／網路，失敗拒絕啟動；期間來電由 dialplan `AGISTATUS` 安全網送總機（見 [`deploy.md`](docs/deploy.md#start-canary) §8） |
 | `ELEVENLABS_API_KEY` | 只寫部署樹的 `.env`：權限 600、不入版控 |
 | `OPENROUTER_API_KEY` | 僅 `AGI_STT_PROVIDER=openrouter` 時需要；同樣只寫 `.env`、權限 600 |
 | `GEMINI_API_KEY` | 僅 `AGI_STT_PROVIDER=gemini` 時需要；同樣只寫 `.env`、權限 600 |
@@ -162,7 +162,7 @@ tail -n 5 out/agi.log
 - **`gemini`**——批次；模型必填、無預設（`AGI_STT_MODEL`，建議 `gemini-transcribe-1`）
 
 **建議配置＝`gemini`＋`gemini-transcribe-1`**：對終端類型零假設、聲學保真首要，實測見
-[`docs/stt.md`](docs/stt.md)。`gemini` 啟動時先驗模型、金鑰與對外網路，失敗拒絕啟動；
+[`docs/stt.md`](docs/stt.md)。批次 provider 啟動時先驗模型、金鑰與對外網路，失敗拒絕啟動；
 啟動失敗期間來電由 dialplan 的 `AGISTATUS` 安全網送總機（見
 [`docs/deploy.md`](docs/deploy.md#start-canary) §8）。
 `elevenlabs-realtime` 回應快、辨識準，但需要來電端具備回音消除——傳統話機與外線

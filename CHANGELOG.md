@@ -7,6 +7,29 @@
 
 純內部重構不必逐條列出；變更行為（決策、門檻、名冊）仍必須寫**改了什麼、為什麼、對指標的影響**。
 
+## 2026-12-20
+
+### Changed
+
+- **啟動探測推廣至全部批次 provider（共用 kernel）**：`openrouter` 與 `elevenlabs-batch`
+  補上與 `gemini` 同款啟動硬閘門——`openrouter`＝`GET /api/v1/key`（Bearer 驗 key）＋
+  `GET /api/v1/audio/transcriptions/models`（免 key 驗模型在清單，建議值
+  `microsoft/mai-transcribe-2.5`）；`elevenlabs-batch`＝`GET /v1/models`（`xi-api-key`）
+  同時驗 key 與模型在清單（預設 `scribe_v2`）；`gemini`＝`GET /v1beta/models/{model}`
+  （`x-goog-api-key`，404 即無效）。任何失敗（401/403 key 無效、模型無效／不在清單、
+  對外網路不通、其他非 200）都在 bind socket 前 `SystemExit` 拒絕啟動，訊息分流具體
+  原因。探測共用邏輯收進 `dialname/stt_client.py` 的 kernel：`probe_json`（單次
+  GET＋JSON 解析＋網路錯誤→`SttError`）、`probe_status_error`（401/403→
+  `SttAuthError` 提對應 key 變數；模型缺失／不在清單→提 `AGI_STT_MODEL`＋建議值；
+  其他 HTTP→附 body 前段）、`verify_model_in_list`（清單包含檢查，抽取函式由 adapter
+  傳入）；三個 adapter 只留端點／header／清單抽取的薄參數；`gemini` 既有 `verify_model`
+  重構到 kernel 上、行為與訊息完全不變（`tests/test_stt_gemini.py` 的 verify_model 測試
+  零修改全綠）。`agi_server.py` 閘門改 `{provider: verify_fn}` dispatch。`elevenlabs-realtime`
+  不動（runtime auth 語意是 `docs/operations.md` key 演練的前提）。同步 `docs/stt.md` §3、
+  `docs/deploy.md` §8、`docs/operations.md`（故障演練／排障第 7 點）、README×2、
+  `SECURITY.md`、`docs/calls.md`、`docs/evaluation.md` 與測試；`core.py`／`decision.py`
+  零改動。
+
 ## 2026-12-19
 
 ### Added

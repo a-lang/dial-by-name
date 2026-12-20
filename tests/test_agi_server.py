@@ -342,6 +342,85 @@ def test_gemini_verify_wrapper_uses_env_key(monkeypatch):
     assert seen == {"model": "gemini-transcribe-1", "api_key": "env-key"}
 
 
+@pytest.mark.parametrize(("provider", "wrapper", "model"), [
+    ("elevenlabs-batch", "verify_elevenlabs_model", None),
+    ("openrouter", "verify_openrouter_model", "microsoft/mai-transcribe-2.5"),
+    ("gemini", "verify_gemini_model", "gemini-transcribe-1"),
+])
+def test_batch_providers_run_startup_probe(monkeypatch, tmp_path, provider, wrapper, model):
+    for env in ("ELEVENLABS_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.setenv(env, "k")
+    probed = []
+    for name in ("verify_elevenlabs_model", "verify_openrouter_model", "verify_gemini_model"):
+        monkeypatch.setattr(agi_server, name,
+                            lambda m, _name=name: probed.append((_name, m)))
+    monkeypatch.setattr(agi_server, "make_stt_client", lambda provider, **kwargs: object())
+    _stop_before_listen(monkeypatch)
+
+    model_args = [] if model is None else ["--stt-model", model]
+    with pytest.raises(_ReachedServer):
+        agi_server.main(_server_argv(tmp_path, "--stt-provider", provider, *model_args))
+
+    assert probed == [(wrapper, model)]
+
+
+@pytest.mark.parametrize(("provider", "wrapper"), [
+    ("elevenlabs-batch", "verify_elevenlabs_model"),
+    ("openrouter", "verify_openrouter_model"),
+    ("gemini", "verify_gemini_model"),
+])
+def test_batch_probe_failure_refuses_startup(monkeypatch, tmp_path, provider, wrapper):
+    for env in ("ELEVENLABS_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.setenv(env, "k")
+    reason = SttError(f"{provider} model probe failed: boom", status_code=503)
+
+    def fail(model):
+        raise reason
+
+    def factory(*args, **kwargs):
+        raise AssertionError("make_stt_client must not run after probe failure")
+
+    monkeypatch.setattr(agi_server, wrapper, fail)
+    monkeypatch.setattr(agi_server, "make_stt_client", factory)
+    _stop_before_listen(monkeypatch)
+
+    model_args = [] if provider == "elevenlabs-batch" else ["--stt-model", "some-model"]
+    with pytest.raises(SystemExit) as exc:
+        agi_server.main(_server_argv(tmp_path, "--stt-provider", provider, *model_args))
+
+    assert str(exc.value) == f"--stt-provider {provider} startup probe failed: {reason}"
+
+
+def test_openrouter_verify_wrapper_uses_env_key(monkeypatch):
+    from dialname import stt_openrouter
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "env-key")
+    seen = {}
+
+    def fake_verify(*, model, api_key=None):
+        seen.update(model=model, api_key=api_key)
+
+    monkeypatch.setattr(stt_openrouter, "verify_model", fake_verify)
+    agi_server.verify_openrouter_model("microsoft/mai-transcribe-2.5")
+
+    assert seen == {"model": "microsoft/mai-transcribe-2.5", "api_key": "env-key"}
+
+
+def test_elevenlabs_verify_wrapper_uses_env_key(monkeypatch):
+    from dialname import stt_client
+
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "env-key")
+    seen = {}
+
+    def fake_verify(*, model, api_key=None):
+        seen.update(model=model, api_key=api_key)
+
+    monkeypatch.setattr(stt_client, "verify_model", fake_verify)
+    agi_server.verify_elevenlabs_model("scribe_v2")
+
+    assert seen == {"model": "scribe_v2", "api_key": "env-key"}
+
+
 def test_stt_model_help_mentions_gemini_no_default(capsys):
     with pytest.raises(SystemExit) as exc:
         agi_server.main(["--help"])

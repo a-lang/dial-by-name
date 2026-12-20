@@ -35,9 +35,63 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from .stt_client import SttAuthError, SttError, SttRequestError, Transcript
+from .stt_client import (
+    SttAuthError,
+    SttError,
+    SttRequestError,
+    Transcript,
+    probe_json,
+    probe_status_error,
+    verify_model_in_list,
+)
 
 API_URL = "https://openrouter.ai/api/v1/audio/transcriptions"
+KEY_URL = "https://openrouter.ai/api/v1/key"
+MODELS_URL = "https://openrouter.ai/api/v1/audio/transcriptions/models"
+PROBE_LABEL = "openrouter model probe"
+SUGGESTED_MODEL = "microsoft/mai-transcribe-2.5"
+
+
+def _model_ids(body) -> list[str]:
+    data = body.get("data", []) if isinstance(body, dict) else body
+    return [m.get("id") for m in data if isinstance(m, dict)]
+
+
+def verify_model(model: str, api_key: str | None = None, *,
+                 timeout: float = 10.0, http=None) -> None:
+    """啟動探測：`GET /api/v1/key`（Bearer）驗 key；再免 key 驗模型在清單。"""
+    model = (model or "").strip()
+    if not model:
+        raise ValueError("openrouter model probe needs a model name (AGI_STT_MODEL)")
+    api_key = api_key or os.environ.get("OPENROUTER_API_KEY")
+
+    status, detail, _ = probe_json(
+        KEY_URL,
+        headers={"Authorization": f"Bearer {api_key or ''}"},
+        timeout=timeout,
+        http=http,
+        label=PROBE_LABEL,
+        parse=False,
+    )
+    if status != 200:
+        raise probe_status_error(
+            status, detail, label=PROBE_LABEL, key_env="OPENROUTER_API_KEY",
+            model=model, suggested_model=SUGGESTED_MODEL,
+        )
+
+    status, detail, body = probe_json(
+        MODELS_URL,
+        timeout=timeout,
+        http=http,
+        label=PROBE_LABEL,
+    )
+    if status != 200:
+        raise probe_status_error(
+            status, detail, label=PROBE_LABEL, key_env="OPENROUTER_API_KEY",
+            model=model, suggested_model=SUGGESTED_MODEL,
+        )
+    verify_model_in_list(body, model, extract=_model_ids, label=PROBE_LABEL,
+                         suggested_model=SUGGESTED_MODEL)
 
 
 def _error_for_response(r) -> SttError:
