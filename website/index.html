@@ -52,6 +52,7 @@
 
       <div class="nav-links">
         <a href="#how"><span class="i18n-zh">如何運作</span><span class="i18n-en">How it works</span></a>
+        <a href="#demo"><span class="i18n-zh">線上試撥</span><span class="i18n-en">Try it live</span></a>
         <a href="#privacy"><span class="i18n-zh">隱私</span><span class="i18n-en">Privacy</span></a>
         <a href="#metrics"><span class="i18n-zh">量測</span><span class="i18n-en">Numbers</span></a>
         <a href="#faq">FAQ</a>
@@ -77,15 +78,19 @@
       <span class="i18n-zh">如何運作</span><span class="i18n-en">How it works</span>
       <span aria-hidden="true">→</span>
     </a>
-    <a class="menu-link" href="#privacy" data-menu-link style="--i:1">
+    <a class="menu-link" href="#demo" data-menu-link style="--i:1">
+      <span class="i18n-zh">線上試撥</span><span class="i18n-en">Try it live</span>
+      <span aria-hidden="true">→</span>
+    </a>
+    <a class="menu-link" href="#privacy" data-menu-link style="--i:2">
       <span class="i18n-zh">隱私</span><span class="i18n-en">Privacy</span>
       <span aria-hidden="true">→</span>
     </a>
-    <a class="menu-link" href="#metrics" data-menu-link style="--i:2">
+    <a class="menu-link" href="#metrics" data-menu-link style="--i:3">
       <span class="i18n-zh">量測</span><span class="i18n-en">Numbers</span>
       <span aria-hidden="true">→</span>
     </a>
-    <a class="menu-link" href="#faq" data-menu-link style="--i:3">
+    <a class="menu-link" href="#faq" data-menu-link style="--i:4">
       <span class="i18n-zh">常見問題</span><span class="i18n-en">FAQ</span>
       <span aria-hidden="true">→</span>
     </a>
@@ -110,9 +115,13 @@
             <span class="i18n-en">A Mandarin voice directory for FreePBX and Asterisk. Homophones, surname only, dropped characters: narrowed down locally, with at most one clarifying question.</span>
           </p>
           <div class="hero-actions">
-            <a class="btn btn-yellow btn-lg" href="https://github.com/a-lang/dial-by-name" target="_blank" rel="noopener">
-              <span class="i18n-zh">在 GitHub 看原始碼</span><span class="i18n-en">View the source on GitHub</span>
+            <a class="btn btn-yellow btn-lg" href="https://call-demo-1.osslab.tw/" target="_blank" rel="noopener">
+              <span class="i18n-zh">線上試撥</span><span class="i18n-en">Try it live</span>
               <span aria-hidden="true">→</span>
+            </a>
+            <a class="btn btn-white btn-lg" href="https://github.com/a-lang/dial-by-name" target="_blank" rel="noopener">
+              <span class="i18n-zh">GitHub</span><span class="i18n-en">GitHub</span>
+              <span aria-hidden="true">↗</span>
             </a>
             <a class="btn btn-white btn-lg" href="#how">
               <span class="i18n-zh">看它怎麼決策</span><span class="i18n-en">See how it decides</span>
@@ -363,6 +372,51 @@
           <span class="i18n-zh">AGI 只做 STT＋決策；跨輪狀態只有 dialplan 一處。</span>
           <span class="i18n-en">AGI only does STT and decisions. Cross-turn state lives in one place: the dialplan.</span>
         </p>
+      </div>
+    </section>
+
+    <!-- ================= live demo ================= -->
+    <section class="section" id="demo">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow"><span class="i18n-zh">線上試撥</span><span class="i18n-en">Try it live</span></p>
+          <h2 class="heading-2">
+            <span class="i18n-zh">不用安裝，撥一通就體驗。</span>
+            <span class="i18n-en">No install. Call in and hear it work.</span>
+          </h2>
+          <p class="lead body-3">
+            <span class="i18n-zh">這是跑在真實 Asterisk 上的示範環境。用瀏覽器網頁電話撥進去，說出下面任何一句，聽決策層怎麼轉。</span>
+            <span class="i18n-en">A demo on a real Asterisk. Call from your browser, say any phrase below, and hear the decision layer route you.</span>
+          </p>
+        </div>
+
+        <a class="btn btn-yellow" href="https://call-demo-1.osslab.tw/" target="_blank" rel="noopener">
+          <span class="i18n-zh">前往線上試撥</span><span class="i18n-en">Open the live demo</span>
+          <span aria-hidden="true">→</span>
+        </a>
+
+        <p class="demo-say body-3">
+          <span class="i18n-zh">撥通後，直接對著麥克風說：</span>
+          <span class="i18n-en">Once connected, say one of these, in Mandarin:</span>
+        </p>
+        <div class="demo-chips">
+          <span class="chip chip-white">「請轉接業務部」</span>
+          <span class="chip chip-white">「幫我轉業務部」</span>
+          <span class="chip chip-white">「人事部」</span>
+          <span class="chip chip-white">「接研發部」</span>
+          <span class="chip chip-white">「請找王小明」</span>
+        </div>
+
+        <div class="demo-notes">
+          <p class="caption-1">
+            <span class="i18n-zh">在瀏覽器直接撥號，首次使用需允許麥克風權限。</span>
+            <span class="i18n-en">Calls from your browser; allow microphone access on first use.</span>
+          </p>
+          <p class="caption-1">
+            <span class="i18n-zh">示範環境，名冊為合成資料。</span>
+            <span class="i18n-en">Demo environment; the roster is synthetic.</span>
+          </p>
+        </div>
       </div>
     </section>
 
