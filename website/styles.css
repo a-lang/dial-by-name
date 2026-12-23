@@ -548,6 +548,7 @@ body.menu-open .mobile-menu a.menu-link { opacity: 1; transform: none; }
 
 .chip-yellow { background: var(--yellow); }
 .chip-red { background: var(--red); }
+.chip-white { background: var(--white); }
 
 .flow-row {
   display: flex;
@@ -822,6 +823,24 @@ body.menu-open .mobile-menu a.menu-link { opacity: 1; transform: none; }
   border: var(--border-sm);
   box-shadow: var(--shadow);
   font-weight: 700;
+}
+
+/* ---------- live demo ---------- */
+.demo-say { margin-top: var(--s-300); color: var(--muted); }
+
+.demo-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-75);
+  margin-top: var(--s-100);
+}
+
+.demo-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-50);
+  margin-top: var(--s-300);
+  color: var(--muted);
 }
 
 /* ---------- privacy ---------- */
